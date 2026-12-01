@@ -232,7 +232,10 @@ def get_or_create_audio_remux(file_path: str, media_type: str, media_id: int, au
     if cache_file.exists() and os.path.getsize(cache_file) > 1024 * 1024:
         return str(cache_file)
 
-    temp_file = STREAM_CACHE_DIR / f"temp_{media_type}_{media_id}_a{audio_index}.mkv"
+    # A unique temporary path prevents concurrent requests for the same track
+    # from writing to (or deleting) one another's in-progress remux.
+    import uuid
+    temp_file = STREAM_CACHE_DIR / f".{media_type}_{media_id}_a{audio_index}_{uuid.uuid4().hex}.tmp.mkv"
     try:
         cmd = [
             "ffmpeg", "-y", "-i", file_path,
@@ -241,17 +244,21 @@ def get_or_create_audio_remux(file_path: str, media_type: str, media_id: int, au
             "-c", "copy",
             str(temp_file)
         ]
-        logger.info("Starting audio remux: %s", " ".join(cmd))
+        logger.info("Starting audio remux for %s %s (track %s)", media_type, media_id, audio_index)
         subprocess.check_call(cmd, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not temp_file.is_file() or temp_file.stat().st_size == 0:
+            raise RuntimeError("FFmpeg produced an empty remux file")
         os.replace(temp_file, cache_file)
         logger.info("Audio remux complete: %s (size: %d bytes)", cache_file, os.path.getsize(cache_file))
         return str(cache_file)
     except Exception as e:
-        logger.error("Audio remux failed: %s", e)
-        if temp_file.exists():
-            temp_file.unlink()
-        # Fallback to original file
+        logger.error("Audio remux failed for %s %s track %s: %s", media_type, media_id, audio_index, e)
         return file_path
+    finally:
+        try:
+            temp_file.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove temporary remux file: %s", temp_file)
 
 
 def get_or_create_subtitle_vtt(file_path: str, media_type: str, media_id: int, subtitle_index: int) -> str:
