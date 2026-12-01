@@ -1,22 +1,24 @@
 """
 Profiles Router: Manage multi-user profiles for LAN viewing.
 """
+import hmac
+
 from fastapi import APIRouter, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models import Profile, WatchHistory, Watchlist
 from backend.schemas import ProfileCreate, ProfileUpdate, ProfileOut
+from backend.config import ADMIN_PIN
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 
-ADMIN_PIN = "2104"
 
 
 @router.post("/verify-pin")
 def verify_admin_pin(body: dict):
     """Verify 4-digit admin password/PIN."""
     pin = str(body.get("pin", "")).strip()
-    if pin == ADMIN_PIN:
+    if hmac.compare_digest(pin, ADMIN_PIN):
         return {"valid": True, "message": "Admin PIN verified"}
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
