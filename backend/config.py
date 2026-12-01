@@ -1,6 +1,11 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+# Load project-level .env values before reading environment-backed settings.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
 # App data directory
 APP_DATA_DIR = Path.home() / ".cinetrack"
 ARTWORK_DIR = APP_DATA_DIR / "artwork"
