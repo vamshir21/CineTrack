@@ -1,0 +1,4 @@
+# Optional native desktop shell dependencies
+pywebview>=5,<7
+PyQt6>=6.7,<7
+PyQt6-WebEngine>=6.7,<7
