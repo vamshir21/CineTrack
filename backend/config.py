@@ -15,6 +15,9 @@ STREAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
+# Keep the legacy default for existing installs; deployments should override it.
+ADMIN_PIN = os.environ.get("CINETRACK_ADMIN_PIN", "2104")
+
 # TMDB (use api.tmdb.org as primary endpoint; api.themoviedb.org is blocked on some ISPs)
 TMDB_BASE_URL = os.environ.get("TMDB_BASE_URL", "https://api.tmdb.org/3")
 TMDB_FALLBACK_URL = "https://api.themoviedb.org/3"
