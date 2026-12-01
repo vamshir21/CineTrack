@@ -34,23 +34,39 @@ router = APIRouter(prefix="/api/stream", tags=["stream"])
 
 
 def parse_range_header(range_header: str, file_size: int) -> tuple[int, int]:
-    """Parse 'Range: bytes=start-end' header into (start, end) offsets."""
-    if not range_header or not range_header.startswith("bytes="):
-        return 0, file_size - 1
+    """Parse one RFC 9110 byte range and return inclusive (start, end) offsets.
 
-    range_val = range_header.replace("bytes=", "").strip()
-    parts = range_val.split("-")
-    start = int(parts[0]) if parts[0] else 0
-    end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
+    Raises ValueError for malformed, unsatisfiable, or unsupported multi-ranges.
+    """
+    if file_size <= 0:
+        raise ValueError("A byte range cannot be satisfied for an empty file")
 
-    if start >= file_size:
-        start = file_size - 1
-    if end >= file_size:
-        end = file_size - 1
-    if start > end:
-        start = end
+    unit, separator, value = range_header.strip().partition("=")
+    if not separator or unit.lower() != "bytes" or "," in value:
+        raise ValueError("Only one bytes range is supported")
 
-    return start, end
+    start_text, dash, end_text = value.strip().partition("-")
+    if not dash or (not start_text and not end_text):
+        raise ValueError("Malformed byte range")
+
+    try:
+        if not start_text:
+            # Suffix range: bytes=-N means the final N bytes.
+            suffix_length = int(end_text)
+            if suffix_length <= 0:
+                raise ValueError("Suffix length must be positive")
+            start = max(file_size - suffix_length, 0)
+            end = file_size - 1
+        else:
+            start = int(start_text)
+            end = int(end_text) if end_text else file_size - 1
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Malformed byte range") from exc
+
+    if start < 0 or end < start or start >= file_size:
+        raise ValueError("Byte range is not satisfiable")
+
+    return start, min(end, file_size - 1)
 
 
 def stream_file_chunk(path: str, start: int, end: int, chunk_size: int = 1024 * 1024):
@@ -90,7 +106,14 @@ def get_video_response(file_path: str, request: Request):
             mime_type = "video/mp4"
 
     if range_header:
-        start, end = parse_range_header(range_header, file_size)
+        try:
+            start, end = parse_range_header(range_header, file_size)
+        except ValueError:
+            raise HTTPException(
+                status_code=416,
+                detail="Requested byte range is not satisfiable",
+                headers={"Content-Range": f"bytes */{file_size}"},
+            )
         content_length = end - start + 1
         headers = {
             "Content-Range": f"bytes {start}-{end}/{file_size}",
