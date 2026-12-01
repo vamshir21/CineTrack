@@ -113,9 +113,17 @@ if os.path.exists(assets_dir):
 def serve_frontend(full_path: str):
     if full_path.startswith("api/") or full_path == "api":
         raise HTTPException(status_code=404, detail="API endpoint not found")
-    file_path = os.path.join(frontend_dist, full_path)
-    if full_path and os.path.isfile(file_path):
-        return FileResponse(file_path)
+    # Resolve the requested asset and ensure it remains inside the built
+    # frontend directory. This prevents path traversal through the SPA route.
+    frontend_root = Path(frontend_dist).resolve()
+    requested_path = (frontend_root / full_path).resolve()
+    try:
+        requested_path.relative_to(frontend_root)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    if full_path and requested_path.is_file():
+        return FileResponse(str(requested_path))
     index_file = os.path.join(frontend_dist, 'index.html')
     if os.path.exists(index_file):
         return FileResponse(index_file)
