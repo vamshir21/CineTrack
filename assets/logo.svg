@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 1024" role="img" aria-labelledby="title desc">
+<title id="title">CineTrack</title><desc id="desc">Red cinematic filmstrip shaped like a C with a white play symbol and CineTrack wordmark.</desc>
+<defs>
+ <linearGradient id="red" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff5147"/><stop offset=".48" stop-color="#f01420"/><stop offset="1" stop-color="#a90012"/></linearGradient>
+ <linearGradient id="side" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#62000b"/><stop offset=".6" stop-color="#e50918"/><stop offset="1" stop-color="#390006"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#b90018" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+ <filter id="soft"><feGaussianBlur stdDeviation="16"/></filter>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#e50919" flood-opacity=".28"/></filter>
+</defs>
+<rect width="1536" height="1024" fill="#030303"/>
+<ellipse cx="768" cy="510" rx="560" ry="480" fill="url(#glow)"/>
+<path d="M350 570 A430 430 0 0 1 1120 165" fill="none" stroke="#a90016" stroke-width="4" opacity=".55" filter="url(#soft)"/>
+<path d="M350 570 A430 430 0 0 1 1120 165" fill="none" stroke="#a90016" stroke-width="2" opacity=".65"/>
+<path d="M390 875 A430 430 0 0 0 1130 855" fill="none" stroke="#a90016" stroke-width="3" opacity=".45" filter="url(#soft)"/>
+<g filter="url(#shadow)">
+ <path d="M987 273 955 253 944 289 976 310Z M1040 307 1008 287 997 323 1029 343Z M1093 341 1061 321 1050 357 1082 377Z M1146 375 1114 355 1103 391 1135 411Z M1199 409 1167 389 1156 425 1188 445Z" fill="#050505"/>
+ <path d="M1210 418 1175 451 1137 429 1098 408 1058 385 1017 362 976 338 936 315 895 292 853 269 810 247 780 233
+ C748 222 711 214 674 214
+ C538 214 450 313 450 446
+ L450 581
+ C450 714 538 813 674 813
+ C745 813 806 793 866 759
+ L936 719 899 675 860 631
+ C806 663 755 682 692 682
+ C626 682 580 637 580 574
+ L580 454
+ C580 390 626 345 692 345
+ C745 345 792 361 838 389
+ L905 428 949 452 1000 477
+ C1058 505 1122 488 1162 444Z" fill="url(#red)"/>
+ <path d="M450 446 C450 385 469 336 505 294 C543 251 601 224 674 214 L674 345 C626 350 580 390 580 454 L580 574 C580 637 626 682 692 682 L692 813 C546 813 450 714 450 581Z" fill="url(#side)" opacity=".85"/>
+ <path d="M751 382 882 456 Q906 470 882 484 L751 558 Q727 572 727 544 L727 396 Q727 368 751 382Z" fill="#fff"/>
+ <path d="M927 719 965 762 1004 740 994 704 957 683Z M982 688 1020 731 1059 709 1049 673 1012 652Z M1037 657 1075 700 1114 678 1104 642 1067 621Z M1092 626 1130 669 1169 647 1159 611 1122 590Z" fill="#050505"/>
+</g>
+<text x="768" y="952" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="158" font-weight="500" letter-spacing="-7"><tspan fill="#fff">Cine</tspan><tspan fill="#ed1b2b" font-weight="700">Track</tspan></text>
+</svg>
