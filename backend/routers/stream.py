@@ -8,11 +8,11 @@ import json
 import mimetypes
 import logging
 import subprocess
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from pathlib import Path
 from fastapi import APIRouter, Request, HTTPException, Depends, Header, Query, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
@@ -294,7 +294,7 @@ def get_or_create_subtitle_vtt(file_path: str, media_type: str, media_id: int, s
 def stream_movie(
     movie_id: int,
     request: Request,
-    audio: int = Query(0, description="Audio track index"),
+    audio: int = Query(0, ge=0, description="Audio track index"),
     db: Session = Depends(get_db),
 ):
     """Stream a movie file to HTML5 <video> with byte-range seeking and audio track selection."""
@@ -329,7 +329,7 @@ def stream_episode(
 
 
 class PrepareAudioPayload(BaseModel):
-    audio_track: int
+    audio_track: int = Field(ge=0)
 
 
 @router.post("/prepare-audio/{media_type}/{media_id}")
@@ -364,7 +364,7 @@ def prepare_audio_track(
 def get_media_subtitles(
     media_type: str,
     media_id: int,
-    track: int = Query(0, description="Subtitle track index"),
+    track: int = Query(0, ge=0, description="Subtitle track index"),
     db: Session = Depends(get_db),
 ):
     """Return WebVTT subtitle track for HTML5 <track> element."""
@@ -421,10 +421,10 @@ def get_media_tracks(media_type: str, media_id: int, db: Session = Depends(get_d
 
 
 class StreamProgressPayload(BaseModel):
-    media_type: str  # 'movie' or 'episode'
-    media_id: int
-    position_seconds: float
-    duration_seconds: float
+    media_type: Literal["movie", "episode"]
+    media_id: int = Field(gt=0)
+    position_seconds: float = Field(ge=0)
+    duration_seconds: float = Field(ge=0)
     completed: bool = False
 
 
