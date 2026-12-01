@@ -47,7 +47,7 @@ cd ..
 # Create app data directory
 mkdir -p ~/.cinetrack/artwork
 
-# Register Ubuntu desktop application launcher and icons
+# Register Ubuntu desktop application launcher and scalable SVG icons
 echo "▶ Registering Ubuntu desktop application launcher..."
 mkdir -p ~/.local/share/applications
 cp cinetrack.desktop ~/.local/share/applications/cinetrack.desktop
@@ -55,7 +55,7 @@ chmod +x ~/.local/share/applications/cinetrack.desktop
 
 for s in 32 48 64 128 256 512; do
     mkdir -p ~/.local/share/icons/hicolor/${s}x${s}/apps
-    cp assets/icon.png ~/.local/share/icons/hicolor/${s}x${s}/apps/cinetrack.png
+    cp assets/icon.svg ~/.local/share/icons/hicolor/${s}x${s}/apps/cinetrack.svg
 done
 
 update-desktop-database ~/.local/share/applications/ 2>/dev/null || true
