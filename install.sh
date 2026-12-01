@@ -28,12 +28,13 @@ if [ ! -d "venv" ]; then
     python3 -m venv venv
 fi
 
-# Install Python deps including desktop GUI framework
-echo "▶ Installing Python backend & desktop dependencies..."
-./venv/bin/pip install -q \
-    fastapi uvicorn sqlalchemy pydantic python-vlc \
-    aiofiles requests python-dotenv alembic httpx websockets \
-    pywebview PyQt6 PyQt6-WebEngine
+# Install backend dependencies and the optional native desktop shell separately.
+# Keeping these manifests split allows headless/server installs without Qt.
+echo "▶ Installing Python backend dependencies..."
+./venv/bin/pip install -q -r requirements.txt
+
+echo "▶ Installing native desktop dependencies..."
+./venv/bin/pip install -q -r requirements-desktop.txt
 
 # Install Node deps
 echo "▶ Installing Node.js dependencies..."
