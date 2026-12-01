@@ -276,13 +276,27 @@ def get_or_create_subtitle_vtt(file_path: str, media_type: str, media_id: int, s
             "-f", "webvtt",
             "pipe:1"
         ]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        vtt_bytes, _ = proc.communicate(timeout=10)
-        vtt_text = vtt_bytes.decode("utf-8", errors="ignore")
+        # subprocess.run kills and reaps the FFmpeg child if the timeout expires.
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+        vtt_text = result.stdout.decode("utf-8", errors="ignore")
 
-        if vtt_text.startswith("WEBVTT"):
-            cache_file.write_text(vtt_text, encoding="utf-8")
+        if result.returncode == 0 and vtt_text.startswith("WEBVTT"):
+            import uuid
+            temp_cache = cache_file.with_name(f".{cache_file.stem}_{uuid.uuid4().hex}.tmp")
+            try:
+                temp_cache.write_text(vtt_text, encoding="utf-8")
+                os.replace(temp_cache, cache_file)
+            finally:
+                temp_cache.unlink(missing_ok=True)
             return vtt_text
+    except subprocess.TimeoutExpired:
+        logger.warning("Subtitle extraction timed out for track %s on %s", subtitle_index, file_path)
     except Exception as e:
         logger.warning("Subtitle extraction failed for track %s on %s: %s", subtitle_index, file_path, e)
 
