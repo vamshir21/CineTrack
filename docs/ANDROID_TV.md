@@ -1,0 +1,36 @@
+# Android TV
+
+[Download CineTrack TV 3.2.1](https://github.com/vamshir21/CineTrack/releases/download/v5.0.0/CineTrack-TV-3.2.1.apk) · [Ubuntu setup](../README.md#quick-start)
+
+The TV app streams from the Ubuntu server. Both devices need access to the same network. The minimum Android version is 8.0 (API 26).
+
+## Install and connect
+
+1. Transfer the APK to the TV using USB or a file transfer app. Open it with a file manager and allow that installer to install apps if prompted. Developers with an authorized ADB connection can run `adb install -r CineTrack-TV-3.2.1.apk`.
+2. Start CineTrack on Ubuntu. Look up the LAN address in **Settings → Local Network (LAN) & Profiles**.
+3. Open CineTrack TV. Choose the discovered server or enter the LAN address manually. Dismiss the keyboard and press Down to reach **Connect Server**.
+4. Choose your profile. Use the same profile on the laptop to share playback progress.
+
+## Remote controls
+
+| Button | Home | Playing a title |
+| --- | --- | --- |
+| Left / Right | Move between titles. Left from the first card opens navigation. Right stops at the last card. | Seek backward or forward by 10 seconds. |
+| Up / Down | Change rows. Up from the first row reaches the featured actions. | Up opens audio and subtitles. Down opens playback options. |
+| OK | Resume in Continue Watching or open title details in other rows. | Pause or resume. |
+| Back | Open navigation from the content area. | Close the current menu, or go directly to Home. |
+
+Use **Right** from the Home sidebar item to return to the selected card. **Surprise me** opens the details of an unwatched suggestion. If there are no eligible titles, the action is hidden.
+
+## Tune playback
+
+- **Audio & subtitles** lists tracks present in the file. Choose **Off** to disable subtitles. Text size and caption background can be adjusted here.
+- **Playback options** offers quality, speed, Fit, Zoom and Stretch. A lower resolution can reduce network traffic but increases work on the server. Image-based subtitles may be unavailable during transcoding.
+- **Settings → Playback** controls startup sound, autoplay and playback defaults. The startup sound is enabled by default.
+- **Settings → Connection** lets you switch profiles or servers and refresh the library.
+
+## Release checks
+
+TV 3.2.1 was exercised on an Android TV 14 emulator at 1280 × 720. Continue Watching was checked with 0, 1, 4, 12 and 20 entries, including incomplete episode metadata. Checks covered repeated presses past the final card, rapid vertical navigation, sidebar return, Settings entry and the server field. Hardware decoding and remote layouts vary by device.
+
+[Reproduce the navigation check](DEVELOPMENT.md#remote-navigation-check) · [Fix connection or playback problems](../TROUBLESHOOTING.md)
