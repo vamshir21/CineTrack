@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 270" width="1200" height="270" role="img" aria-labelledby="title">
+<title id="title">CineTrack</title>
+<defs>
+  <radialGradient id="bg"><stop stop-color="#260b16"/><stop offset="1" stop-color="#08090e"/></radialGradient>
+  <linearGradient id="light"><stop stop-color="#fd153a"/><stop offset=".38" stop-color="#ff6160"/><stop offset="1" stop-color="#e60c36" stop-opacity="0"/></linearGradient>
+  <radialGradient id="bloom"><stop stop-color="#ff153c" stop-opacity=".52"/><stop offset="1" stop-color="#e10928" stop-opacity="0"/></radialGradient>
+  <clipPath id="frame"><rect width="1200" height="270" rx="24"/></clipPath>
+  <g id="ribbon" fill="none" stroke="url(#light)">
+    <path opacity="0.16" d="M-10 18 C106 275 155 50 375 135"/>
+    <path opacity="0.18" d="M-10 26 C106 273 155 54 375 135"/>
+    <path opacity="0.20" d="M-10 34 C106 271 155 58 375 135"/>
+    <path opacity="0.22" d="M-10 42 C106 269 155 62 375 135"/>
+    <path opacity="0.24" d="M-10 50 C106 267 155 66 375 135"/>
+    <path opacity="0.26" d="M-10 58 C106 265 155 70 375 135"/>
+    <path opacity="0.27" d="M-10 66 C106 263 155 74 375 135"/>
+    <path opacity="0.29" d="M-10 74 C106 261 155 78 375 135"/>
+    <path opacity="0.31" d="M-10 82 C106 259 155 82 375 135"/>
+    <path opacity="0.33" d="M-10 90 C106 257 155 86 375 135"/>
+    <path opacity="0.35" d="M-10 98 C106 255 155 90 375 135"/>
+    <path opacity="0.37" d="M-10 106 C106 253 155 94 375 135"/>
+    <path opacity="0.39" d="M-10 114 C106 251 155 98 375 135"/>
+    <path opacity="0.41" d="M-10 122 C106 249 155 102 375 135"/>
+    <path opacity="0.43" d="M-10 130 C106 247 155 106 375 135"/>
+    <path opacity="0.44" d="M-10 138 C106 245 155 110 375 135"/>
+    <path opacity="0.46" d="M-10 146 C106 243 155 114 375 135"/>
+    <path opacity="0.48" d="M-10 154 C106 241 155 118 375 135"/>
+    <path opacity="0.50" d="M-10 162 C106 239 155 122 375 135"/>
+    <path opacity="0.52" d="M-10 170 C106 237 155 126 375 135"/>
+    <path opacity="0.54" d="M-10 178 C106 235 155 130 375 135"/>
+    <path opacity="0.56" d="M-10 186 C106 233 155 134 375 135"/>
+    <path opacity="0.58" d="M-10 194 C106 231 155 138 375 135"/>
+    <path opacity="0.60" d="M-10 202 C106 229 155 142 375 135"/>
+    <path opacity="0.62" d="M-10 210 C106 227 155 146 375 135"/>
+    <path opacity="0.64" d="M-10 218 C106 225 155 150 375 135"/>
+  </g>
+</defs>
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  .glow {animation: flash 2s ease-out}
+  .brand {animation: enter .85s ease-out}
+  @keyframes flash {0%,100% {opacity:.6} 30% {opacity:1}}
+  @keyframes enter {from {opacity:.15;transform:translateY(9px)} to {opacity:1;transform:translateY(0)}}
+}
+</style>
+<g clip-path="url(#frame)">
+  <rect width="1200" height="270" fill="url(#bg)"/>
+  <g class="glow" opacity=".6">
+    <ellipse cx="105" cy="163" rx="305" ry="125" fill="url(#bloom)"/>
+    <ellipse cx="1095" cy="107" rx="305" ry="125" fill="url(#bloom)"/>
+  </g>
+  <use xlink:href="#ribbon"/>
+  <use xlink:href="#ribbon" transform="translate(1200 270) rotate(180)"/>
+  <g class="brand">
+    <g transform="translate(316 72) scale(1.17)"><path fill="#F31336" d="M90 23 L72 36 C54 18 25 31 25 54 C25 77 54 90 72 72 L90 85 C61 119 3 101 3 54 C3 7 61 -11 90 23 Z"/>
+<path fill="#FF4957" d="M3 54 C3 7 61 -11 90 23 L72 36 C55 16 12 20 3 54 Z"/>
+<path fill="#B90032" d="M3 54 C12 88 55 92 72 72 L90 85 C61 119 3 101 3 54 Z"/>
+<path fill="#FFFFFF" d="M47 35 Q47 31 51 33 L88 52 Q92 54 88 56 L51 75 Q47 77 47 73 Z"/></g>
+    <g transform="translate(448 108) scale(1.8)"><path fill="#FAFAFC" d="M22 5 A13 15 0 1 0 22 25 L17 20 A7 8 0 1 1 17 10 Z M27 0 H34 V30 H27 Z M40 30 V0 H47 L59 18 V0 H66 V30 H59 L47 12 V30 Z M72 0 H93 V6 H79 V12 H91 V18 H79 V24 H93 V30 H72 Z M98 0 H122 V7 H114 V30 H106 V7 H98 Z M127 30 V0 H140 C154 0 154 16 146 19 L153 30 H145 L139 20 H134 V30 Z M134 6 V14 H140 C145 14 145 6 140 6 Z M154 30 L165 0 H173 L184 30 H176 L174 24 H164 L162 30 Z M166 18 H172 L169 8 Z M207 5 A13 15 0 1 0 207 25 L202 20 A7 8 0 1 1 202 10 Z M212 0 H219 V12 L229 0 H238 L226 14 L239 30 H230 L221 19 L219 21 V30 H212 Z"/></g>
+  </g>
+</g>
+</svg>

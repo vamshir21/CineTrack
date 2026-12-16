@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="182" viewBox="0 0 1080 182" role="img" aria-labelledby="title">
+<title id="title">Your folders feed the Ubuntu server. Android TV and browsers play over home Wi-Fi.</title>
+<rect width="1080" height="182" fill="#0b0d13" rx="18"/>
+<g stroke-width="2" fill="none" stroke="#535665" stroke-linecap="round">
+  <path d="M183 75H316m-9-8 9 8-9 8"/>
+  <path d="M452 75H568m61 0H726m-8-8 8 8-8 8"/>
+  <path d="M600 51V37Q600 26 611 26H954Q965 26 965 37v8m-7-7 7 7 7-7"/>
+</g>
+<g fill="none" stroke="#fafafa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M85 55h25l9 10h36v37H85z M85 74h70"/>
+  <rect x="345" y="49" width="78" height="49" rx="5"/>
+  <path d="M345 98l-9 8h96l-9-8"/>
+  <rect x="755" y="49" width="84" height="50" rx="5"/>
+  <path d="M782 107h30m-15-8v8"/>
+  <rect x="930" y="56" width="70" height="48" rx="5"/>
+  <path d="M930 69h70"/>
+</g>
+<g fill="#ff334f">
+  <path d="M377 62l20 12-20 12zm413 0 20 12-20 12z"/>
+  <circle cx="941" cy="63" r="2.5"/><circle cx="949" cy="63" r="2.5"/>
+  <circle cx="600" cy="90" r="4"/>
+</g>
+<path d="M580 70q20-18 40 0m-33 7q13-12 26 0m-19 6q6-5 12 0" stroke-linecap="round" fill="none" stroke="#ff334f" stroke-width="4"/>
+<g font-family="DejaVu Sans, sans-serif" text-anchor="middle" font-size="20" font-weight="bold" fill="#f4f5f8">
+  <text x="120" y="145">Media folders</text>
+  <text x="384" y="145">Ubuntu server</text>
+  <text x="600" y="145" fill="#ff5269">Home Wi-Fi</text>
+  <text x="797" y="145">Android TV</text>
+  <text x="965" y="145">Browser</text>
+</g>
+</svg>
