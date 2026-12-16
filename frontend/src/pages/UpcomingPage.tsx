@@ -16,8 +16,7 @@ import {
 } from 'lucide-react';
 import { tmdbApi } from '../api/tmdb';
 import { libraryApi } from '../api/library';
-import { playbackApi } from '../api/playback';
-import { usePlaybackStore } from '../store/playbackStore';
+import { usePlayMedia } from '../hooks/usePlayMedia';
 import type { UpcomingMovie, Movie } from '../types';
 import { ImageWithFallback } from '../components/common/ImageWithFallback';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
@@ -33,7 +32,7 @@ export const UpcomingPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFilter, setSearchFilter] = useState<SearchFilterType>('all');
   const [selectedMovieForTrailer, setSelectedMovieForTrailer] = useState<UpcomingMovie | null>(null);
-  const { setPlayerOpen } = usePlaybackStore();
+  const { playMovie } = usePlayMedia();
 
   const isSearchMode = searchQuery.trim().length >= 2;
 
@@ -158,13 +157,7 @@ export const UpcomingPage: React.FC = () => {
 
   const handlePlayLocalMovie = async (movie: Movie) => {
     if (!movie.file_path) return;
-    await playbackApi.play({
-      file_path: movie.file_path,
-      position: movie.progress?.position || 0,
-      media_type: 'movie',
-      media_id: movie.id,
-    });
-    setPlayerOpen(true);
+    await playMovie(movie);
   };
 
   const getReleaseBadge = (item: UpcomingMovie & { feedType?: 'theaters' | 'upcoming' | 'ott' }) => {

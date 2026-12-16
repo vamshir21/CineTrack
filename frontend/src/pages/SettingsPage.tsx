@@ -638,13 +638,15 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-neutral-400">
-                Auto mode launches native VLC on local Ubuntu desktop (localhost) and the HTML5 web player on phones, tablets & TVs.
+                Auto mode launches native VLC on local Ubuntu desktop (localhost) and the HTML5 web player on phones, tablets & TVs. In-Browser mode works on PC too, automatically transcoding HEVC/MKV/desktop WebView streams.
               </p>
               <select
                 value={playerMode}
                 onChange={(e) => {
                   setPlayerMode(e.target.value);
                   localStorage.setItem('cinetrack_player_mode', e.target.value);
+                  setPlaybackSaved(true);
+                  setTimeout(() => setPlaybackSaved(false), 3000);
                 }}
                 className="w-full bg-[#181818] border border-neutral-700 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-netflix mt-1 cursor-pointer"
               >

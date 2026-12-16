@@ -64,7 +64,7 @@ def launch_desktop_gui(port, backend_process):
     """Launch PyQt6 WebEngine desktop window."""
     from PyQt6.QtWidgets import QApplication, QMainWindow
     from PyQt6.QtWebEngineWidgets import QWebEngineView
-    from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage
+    from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
     from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
     from PyQt6.QtCore import QUrl, Qt
 
@@ -83,6 +83,7 @@ def launch_desktop_gui(port, backend_process):
     window.setStyleSheet("background-color: #141414;")
 
     web_view = QWebEngineView(window)
+    web_view.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
     web_view.setUrl(QUrl(f"http://127.0.0.1:{port}/"))
 
     # Dark background while loading

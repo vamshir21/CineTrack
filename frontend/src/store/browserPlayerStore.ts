@@ -16,6 +16,7 @@ export interface ActiveMedia {
   episodeNumber?: number;
   backdropUrl?: string | null;
   posterUrl?: string | null;
+  filePath?: string;
 }
 
 interface BrowserPlayerState {
@@ -44,6 +45,7 @@ export const useBrowserPlayerStore = create<BrowserPlayerState>((set) => ({
         duration: movie.runtime ? movie.runtime * 60 : undefined,
         backdropUrl: getBackdropUrl(movie.backdrop_path),
         posterUrl: getPosterUrl(movie.poster_path),
+        filePath: movie.file_path,
       },
     });
   },
@@ -67,6 +69,7 @@ export const useBrowserPlayerStore = create<BrowserPlayerState>((set) => ({
         episodeNumber: episode.episode_number,
         backdropUrl: getBackdropUrl(episode.still_path || (series as any)?.backdrop_path),
         posterUrl: getPosterUrl((series as any)?.poster_path),
+        filePath: episode.file_path,
       },
     });
   },

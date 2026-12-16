@@ -30,7 +30,8 @@ export interface TVSeries {
   number_of_seasons?: number;
   episode_count?: number;
   next_episode?: Episode;
-  progress?: { position: number; duration: number; completed: boolean };
+  seasons?: Season[];
+  progress?: { position: number; duration: number; completed: boolean; percentage?: number };
   added_at: string;
 }
 
@@ -57,7 +58,7 @@ export interface Episode {
   runtime?: number;
   file_size?: number;
   languages?: string[];
-  progress?: { position: number; duration: number; completed: boolean };
+  progress?: { position: number; duration: number; completed: boolean; percentage?: number };
 }
 
 export interface LibraryStats {
