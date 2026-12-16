@@ -9,6 +9,7 @@ out="release/cinetrack_${version}_all.deb"
 
 npm --prefix frontend run build
 mkdir -p release "$stage/DEBIAN" "$app/frontend" "$stage/usr/bin"
+install -Dm644 LICENSE "$stage/usr/share/doc/cinetrack/copyright"
 install -Dm644 app.py "$app/app.py"
 install -Dm644 assets/icon.png "$app/assets/icon.png"
 install -Dm644 assets/icon.svg "$stage/usr/share/icons/hicolor/scalable/apps/cinetrack.svg"
@@ -34,5 +35,6 @@ Description: Desktop media library and home streaming server
  Browse local movies and series, manage profiles and stream to
  web browsers and Android TV devices on your home network.
 CONTROL
+chmod -R go-w "$stage"
 chmod 755 "$stage"
 dpkg-deb --root-owner-group --build "$stage" "$out"
