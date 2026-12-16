@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible problem on desktop, TV or the web
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Versions and device
+      placeholder: "Ubuntu 26.04, server 5.0.0, TV 3.2.1, Android TV 14"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the starting screen and exact remote presses. For playback, include the player and media format if known.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or relevant log lines
+      description: Remove personal paths, addresses, keys and private media before uploading.

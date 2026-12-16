@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to the viewing or library experience
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Tell us which device you use and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: How should it work?
+      description: Include a concrete example, such as the remote buttons you would press.
+    validations:
+      required: true
