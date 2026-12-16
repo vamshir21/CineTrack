@@ -4,6 +4,26 @@ All notable changes to CineTrack are documented here.
 
 ---
 
+## [5.0.0](https://github.com/vamshir21/CineTrack/releases/tag/v5.0.0) — 2026-12-17
+
+### Downloads
+
+- [Ubuntu desktop and server](https://github.com/vamshir21/CineTrack/releases/download/v5.0.0/cinetrack_5.0.0_all.deb) with an APT installer, compiled frontend and desktop launcher.
+- [Android TV 3.2.1](https://github.com/vamshir21/CineTrack/releases/download/v5.0.0/CineTrack-TV-3.2.1.apk) with profile selection, remote navigation, Continue Watching and Media3 playback.
+
+### Playback and navigation
+
+- Added stream metadata, quality selection, thumbnail previews and subtitle timing for playback that starts partway through a file.
+- Updated browser playback controls and routed local titles from Upcoming through the selected player.
+- Fixed TV crashes on incomplete episode metadata and missed rapid D-pad presses. Returning from navigation restores the selected card.
+- Added an optional TV startup sound, subtitle appearance settings and an unwatched title picker.
+
+### Upgrading
+
+Install the Ubuntu package and update the TV client separately. Existing desktop data stays under `~/.cinetrack/`. See [upgrade notes](TROUBLESHOOTING.md#upgrading).
+
+[Compare v4.0.0 to v5.0.0](https://github.com/vamshir21/CineTrack/compare/v4.0.0...v5.0.0) · [Earlier releases](https://github.com/vamshir21/CineTrack/releases)
+
 ## [1.0.0] — 2026-11-14
 
 ### 🎉 Initial Release

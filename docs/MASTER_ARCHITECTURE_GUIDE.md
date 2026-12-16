@@ -1,9 +1,20 @@
-# 🎬 CineTrack 4.0: Complete In-Depth Master Architecture & Developer Guide
+# CineTrack 5.0 architecture
 
-> **The Definitive Engineering & Architectural Blueprint for CineTrack 4.0**  
-> CineTrack is an open-source, ultra-responsive, zero-transcode local media center and LAN streaming platform. It transforms personal video collections into a private, high-fidelity streaming service modeled after Netflix, pairing direct-hardware desktop decoding with range-request LAN streaming, multi-user profiles, admin safeguards, and psychological discovery engines.
+## Playback paths in v5
 
----
+The Ubuntu application starts Uvicorn and opens the bundled React interface in Qt WebEngine. Closing the window stops the server. The default port is 8088. The launcher passes the selected port to the mDNS publisher through `CINETRACK_PORT`.
+
+| Client | Playback path | Source |
+| --- | --- | --- |
+| Ubuntu | Local VLC or embedded browser | [Desktop launcher](../app.py) |
+| Web | HTML video, HTTP ranges and FFmpeg fallback | [Browser player](../frontend/src/components/player/BrowserPlayerModal.tsx) |
+| Android TV | Compose UI and Media3 ExoPlayer | [TV client](../tv/app/src/main/java/com/cinetrack/tv/) |
+
+The [streaming router](../backend/routers/stream.py) probes tracks, serves byte ranges, generates thumbnails and converts supported text tracks to WebVTT. When a transcode starts at an offset, the server shifts subtitle cues to match that stream. The TV player adds the offset back when reporting progress.
+
+Home keeps focus on the row while its cards change. Every key event reads the current row and column, including repeated presses that arrive between rendered frames. The model accepts missing genre, language and title fields so Compose can safely use partial episode records as animation keys.
+
+See [development](DEVELOPMENT.md) for builds and [Android TV](ANDROID_TV.md) for controls. The following reference describes the desktop and browser subsystems introduced in v4. For current API paths and parameters, use the running server’s `/docs` page.
 
 ## 📑 Table of Contents
 1. [Executive Summary & Architectural Philosophy](#1-executive-summary--architectural-philosophy)
@@ -703,46 +714,4 @@ CineTrack supports two first-class visual themes:
 
 ## 16. Developer Handbook: Running, Testing & Extending CineTrack
 
-### 1. Environment Setup
-```bash
-# Clone and enter directory
-git clone https://github.com/vamshiyadav/cinetrack.git
-cd cinetrack
-
-# Activate Python Virtual Environment
-source venv/bin/activate
-
-# Install Backend Dependencies
-pip install -r requirements.txt
-
-# Install Frontend Dependencies
-npm --prefix frontend install
-```
-
-### 2. Running in Development
-```bash
-# Terminal 1: Run FastAPI Backend with Hot Reload
-./venv/bin/python -m uvicorn backend.main:app --host 0.0.0.0 --port 8088 --reload
-
-# Terminal 2: Run Vite Frontend Dev Server
-npm --prefix frontend run dev
-```
-
-### 3. Production Build & Execution
-```bash
-# Build React Frontend for Production
-npm --prefix frontend run build
-
-# Launch CineTrack Production Daemon
-./launch-cinetrack.sh
-```
-
-### 4. Running the Complete Automated Test Suite
-```bash
-# Executes all 41 unit and regression tests
-./venv/bin/python -m unittest discover tests
-```
-
----
-
-*Authored for the CineTrack Engineering Team. Keep this master guide updated with every major architectural upgrade.*
+See [Development and packaging](DEVELOPMENT.md) for the current checkout, Ubuntu packaging, TV signing and remote regression procedures.
