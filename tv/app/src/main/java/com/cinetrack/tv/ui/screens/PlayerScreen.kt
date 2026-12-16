@@ -1,0 +1,1118 @@
+package com.cinetrack.tv.ui.screens
+
+import android.net.Uri
+import android.util.TypedValue
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import com.cinetrack.tv.data.CineTrackApi
+import com.cinetrack.tv.data.PrefsStore
+import com.cinetrack.tv.data.model.MediaItem as CineMediaItem
+import com.cinetrack.tv.ui.theme.CineColors
+import com.cinetrack.tv.ui.theme.TvImage
+import com.cinetrack.tv.ui.theme.TvActionButton
+import com.cinetrack.tv.ui.theme.TvPillChip
+import com.cinetrack.tv.ui.theme.formatTimeSeconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+private data class PlayerTrackOption(
+    val group: Tracks.Group,
+    val trackIndex: Int,
+    val label: String,
+    val selected: Boolean,
+    val backendId: String? = null
+)
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(
+    api: CineTrackApi,
+    prefs: PrefsStore,
+    media: CineMediaItem,
+    onExit: () -> Unit,
+    onSwitchEpisode: (CineMediaItem) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val mediaType = if (media.resolvedType == "episode") "episode" else "movie"
+    val directUrl = remember(media.id, mediaType, api.baseUrl) {
+        api.getStreamUrl(mediaType, media.id)
+    }
+    val startPositionSec = media.progress?.takeUnless { it.completed }?.position ?: 0.0
+
+    var quality by remember(media.id, mediaType) { mutableStateOf(prefs.streamQuality) }
+    var usingTranscodeFallback by remember(media.id, mediaType) {
+        mutableStateOf(prefs.streamQuality !in setOf("auto", "original"))
+    }
+    var transcodeOffsetSec by remember(media.id, mediaType) {
+        mutableDoubleStateOf(if (prefs.streamQuality !in setOf("auto", "original")) startPositionSec else 0.0)
+    }
+    var selectedAudioBackendId by remember(media.id, mediaType) {
+        mutableIntStateOf(prefs.preferredAudioTrack.toIntOrNull() ?: 0)
+    }
+    var streamAudioTracks by remember(media.id, mediaType) { mutableStateOf<List<com.cinetrack.tv.data.model.StreamTrackItem>>(emptyList()) }
+    var streamSubtitleTracks by remember(media.id, mediaType) { mutableStateOf<List<com.cinetrack.tv.data.model.StreamTrackItem>>(emptyList()) }
+    var isPreparingTracks by remember(media.id, mediaType) { mutableStateOf(true) }
+    var vttSubtitleConfigs by remember(media.id, mediaType) {
+        mutableStateOf<List<MediaItem.SubtitleConfiguration>>(emptyList())
+    }
+
+    var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var rawPosMs by remember { mutableLongStateOf(0L) }
+    var totalDurationMs by remember {
+        mutableLongStateOf(
+            ((media.progress?.duration ?: 0.0) * 1000.0).toLong()
+                .takeIf { it > 0 }
+                ?: ((media.runtime ?: 0) * 60_000L)
+        )
+    }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var hudInteractionTick by remember { mutableIntStateOf(0) }
+    var showTracksDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(prefs.playbackSpeed) }
+    var resizeMode by remember {
+        mutableIntStateOf(
+            when (prefs.resizeMode) {
+                1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+        )
+    }
+    var playerError by remember { mutableStateOf<String?>(null) }
+
+    var audioOptions by remember { mutableStateOf<List<PlayerTrackOption>>(emptyList()) }
+    var subtitleOptions by remember { mutableStateOf<List<PlayerTrackOption>>(emptyList()) }
+    var subtitlesDisabled by remember { mutableStateOf(false) }
+    var preferredSubtitleId by remember(media.id, mediaType) { mutableStateOf(prefs.preferredSubtitleTrack) }
+    var subTextSizeSp by remember { mutableFloatStateOf(prefs.subtitleSize) }
+    var subBlackBox by remember { mutableStateOf(prefs.subtitleBox) }
+
+    var seekPreviewSec by remember { mutableLongStateOf(0L) }
+    var seekBadgeText by remember { mutableStateOf<String?>(null) }
+
+    var nextEpisode by remember { mutableStateOf<CineMediaItem?>(null) }
+    var upNextCountdown by remember { mutableStateOf<Int?>(null) }
+    var upNextDismissed by remember { mutableStateOf(false) }
+
+    val rootFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+    val settingsFirstFocus = remember { FocusRequester() }
+    val dialogFirstFocus = remember { FocusRequester() }
+    val upNextPlayFocus = remember { FocusRequester() }
+
+    val activeUrl = remember(usingTranscodeFallback, transcodeOffsetSec, directUrl, quality, selectedAudioBackendId) {
+        if (usingTranscodeFallback) {
+            api.getTranscodeStreamUrl(mediaType, media.id, transcodeOffsetSec, quality, selectedAudioBackendId)
+        } else {
+            directUrl
+        }
+    }
+
+    val effectivePosMs = if (usingTranscodeFallback) {
+        (transcodeOffsetSec * 1000.0).toLong() + rawPosMs
+    } else {
+        rawPosMs
+    }
+
+    // Probe backend subtitle tracks quickly (<30ms on LAN) so SRT/ASS subtitles work via WebVTT sideload
+    LaunchedEffect(media.id, mediaType) {
+        isPreparingTracks = true
+        val tracksResp = api.getStreamTracks(mediaType, media.id)
+        streamAudioTracks = tracksResp.audioTracks
+        streamSubtitleTracks = tracksResp.subtitleTracks
+        val savedAudioId = prefs.preferredAudioTrack
+        val validAudioId = tracksResp.audioTracks.firstOrNull { it.id == savedAudioId }?.id
+            ?: tracksResp.audioTracks.firstOrNull { it.default }?.id
+            ?: tracksResp.audioTracks.firstOrNull()?.id
+            ?: "0"
+        selectedAudioBackendId = validAudioId.toIntOrNull() ?: 0
+        prefs.preferredAudioTrack = validAudioId
+        if (tracksResp.subtitleTracks.none { it.id == preferredSubtitleId }) {
+            preferredSubtitleId = "off"
+            prefs.preferredSubtitleTrack = "off"
+        }
+        val configs = tracksResp.subtitleTracks.filter { it.id != "off" && it.textSupported != false }.map { track ->
+            MediaItem.SubtitleConfiguration.Builder(
+                Uri.parse(api.getSubtitleVttUrl(mediaType, media.id, track.id))
+            )
+                .setMimeType(MimeTypes.TEXT_VTT)
+                .setLanguage(track.language)
+                .setLabel(track.label)
+                .setId("vtt-${track.id}")
+                .build()
+        }
+        vttSubtitleConfigs = configs
+        isPreparingTracks = false
+    }
+
+    // Fetch Next Episode if watching a series episode
+    LaunchedEffect(media.id, mediaType) {
+        nextEpisode = null
+        upNextCountdown = null
+        upNextDismissed = false
+        if (mediaType == "episode") {
+            runCatching { api.getNextEpisode(media.id) }
+                .onSuccess { res ->
+                    if (res.hasNext) nextEpisode = res.nextEpisode
+                }
+        }
+    }
+
+    val exoPlayer = remember(media.id, mediaType) {
+        ExoPlayer.Builder(context)
+            .setSeekBackIncrementMs(10_000L)
+            .setSeekForwardIncrementMs(10_000L)
+            .build()
+    }
+
+    // Bind MediaItem once track probe finishes (or URL changes on transcode fallback)
+    LaunchedEffect(isPreparingTracks, activeUrl, vttSubtitleConfigs, usingTranscodeFallback, transcodeOffsetSec) {
+        if (isPreparingTracks) return@LaunchedEffect
+        val itemBuilder = MediaItem.Builder()
+            .setUri(activeUrl)
+        if (vttSubtitleConfigs.isNotEmpty()) {
+            val configs = if (usingTranscodeFallback) {
+                streamSubtitleTracks.filter { it.id != "off" && it.textSupported != false }.map { track ->
+                    MediaItem.SubtitleConfiguration.Builder(
+                        Uri.parse(api.getSubtitleVttUrl(mediaType, media.id, track.id, transcodeOffsetSec))
+                    )
+                        .setMimeType(MimeTypes.TEXT_VTT)
+                        .setLanguage(track.language)
+                        .setLabel(track.label)
+                        .setId("vtt-${track.id}")
+                        .build()
+                }
+            } else vttSubtitleConfigs
+            itemBuilder.setSubtitleConfigurations(configs)
+        }
+        val shouldPlay = exoPlayer.mediaItemCount == 0 || exoPlayer.playWhenReady
+        exoPlayer.setMediaItem(itemBuilder.build())
+        if (!usingTranscodeFallback) {
+            val resumeAt = transcodeOffsetSec.takeIf { it > 0.5 } ?: startPositionSec
+            if (resumeAt > 0.5) exoPlayer.seekTo((resumeAt * 1000.0).toLong())
+        }
+        exoPlayer.prepare()
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        exoPlayer.playWhenReady = shouldPlay
+    }
+
+    fun extractTracks(tracks: Tracks) {
+        val aList = mutableListOf<PlayerTrackOption>()
+        val sList = mutableListOf<PlayerTrackOption>()
+        var aCounter = 1
+        var sCounter = 1
+        tracks.groups.forEach { grp ->
+            if (grp.type == C.TRACK_TYPE_AUDIO) {
+                for (i in 0 until grp.length) {
+                    if (!grp.isTrackSupported(i)) continue
+                    val fmt = grp.getTrackFormat(i)
+                    val lang = fmt.language?.let {
+                        Locale.forLanguageTag(it).displayLanguage.replaceFirstChar { c -> c.uppercase() }
+                    } ?: "Track $aCounter"
+                    val ch = when (fmt.channelCount) {
+                        6 -> " 5.1"
+                        8 -> " 7.1"
+                        2 -> " Stereo"
+                        else -> ""
+                    }
+                    val custom = fmt.label?.takeIf { it.isNotBlank() && !it.equals(lang, ignoreCase = true) }?.let { " ($it)" } ?: ""
+                    val backendId = streamAudioTracks.getOrNull(aCounter - 1)?.id
+                    aList.add(PlayerTrackOption(grp, i, "$lang$ch$custom", grp.isTrackSelected(i), backendId))
+                    aCounter++
+                }
+            } else if (grp.type == C.TRACK_TYPE_TEXT) {
+                for (i in 0 until grp.length) {
+                    if (!grp.isTrackSupported(i)) continue
+                    val fmt = grp.getTrackFormat(i)
+                    val isSideVtt = fmt.id?.startsWith("vtt-") == true
+                    val lang = fmt.language?.let {
+                        Locale.forLanguageTag(it).displayLanguage.replaceFirstChar { c -> c.uppercase() }
+                    } ?: "Subtitle $sCounter"
+                    val baseLabel = fmt.label?.takeIf { it.isNotBlank() } ?: lang
+                    val displayLabel = if (isSideVtt && !baseLabel.contains("CC")) "$baseLabel" else baseLabel
+                    sList.add(PlayerTrackOption(grp, i, displayLabel, grp.isTrackSelected(i), fmt.id?.removePrefix("vtt-")?.takeIf { isSideVtt }))
+                    sCounter++
+                }
+            }
+        }
+        audioOptions = aList
+        subtitleOptions = sList
+        subtitlesDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+    }
+
+    LaunchedEffect(audioOptions, selectedAudioBackendId) {
+        val preferred = audioOptions.firstOrNull { it.backendId == selectedAudioBackendId.toString() }
+        if (preferred != null && !preferred.selected) {
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setOverrideForType(TrackSelectionOverride(preferred.group.mediaTrackGroup, preferred.trackIndex))
+                .build()
+        }
+    }
+
+    LaunchedEffect(subtitleOptions, preferredSubtitleId) {
+        if (preferredSubtitleId == "off") {
+            if (!subtitlesDisabled) {
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                subtitlesDisabled = true
+            }
+        } else {
+            val preferred = subtitleOptions.firstOrNull { it.backendId == preferredSubtitleId }
+            if (preferred != null && !preferred.selected) {
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(preferred.group.mediaTrackGroup, preferred.trackIndex))
+                    .build()
+                subtitlesDisabled = false
+            }
+        }
+    }
+
+    fun syncProgress(completed: Boolean = false) {
+        val posSec = effectivePosMs / 1000.0
+        val durSec = totalDurationMs / 1000.0
+        if (durSec <= 0) return
+        val done = completed || (posSec / durSec) >= 0.92
+        scope.launch {
+            api.reportProgress(mediaType, media.id, posSec, durSec, done)
+        }
+    }
+
+    val effectivePosNow = rememberUpdatedState(effectivePosMs)
+    val totalDurationNow = rememberUpdatedState(totalDurationMs)
+    val isTranscodingNow = rememberUpdatedState(usingTranscodeFallback)
+    val isPlayingNow = rememberUpdatedState(isPlaying)
+    val nextEpisodeNow = rememberUpdatedState(nextEpisode)
+    val upNextDismissedNow = rememberUpdatedState(upNextDismissed)
+    val syncProgressNow = rememberUpdatedState<(Boolean) -> Unit> { completed -> syncProgress(completed) }
+    val switchEpisodeNow = rememberUpdatedState(onSwitchEpisode)
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    if (!isTranscodingNow.value && exoPlayer.duration > 0) totalDurationMs = exoPlayer.duration
+                    extractTracks(exoPlayer.currentTracks)
+                } else if (playbackState == Player.STATE_ENDED) {
+                    syncProgressNow.value(true)
+                    if (prefs.autoPlayNextEpisode && nextEpisodeNow.value != null && !upNextDismissedNow.value && upNextCountdown == null) {
+                        upNextCountdown = 12
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (!playing && !isBuffering) syncProgressNow.value(false)
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                extractTracks(tracks)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (!isTranscodingNow.value) {
+                    val resumeAt = (effectivePosNow.value / 1000.0).takeIf { it > 1.0 } ?: startPositionSec
+                    transcodeOffsetSec = resumeAt
+                    quality = quality.takeUnless { it == "original" } ?: "auto"
+                    rawPosMs = 0L
+                    isBuffering = true
+                    usingTranscodeFallback = true
+                } else {
+                    isBuffering = false
+                    playerError = error.localizedMessage ?: "Playback failed on TV hardware decoder"
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+
+        onDispose {
+            val posSec = effectivePosNow.value / 1000.0
+            val durSec = totalDurationNow.value / 1000.0
+            if (durSec > 0 && posSec > 0) {
+                val done = (posSec / durSec) >= 0.92
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    api.reportProgress(mediaType, media.id, posSec, durSec, done)
+                }
+            }
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    // Periodic UI time & backend sync
+    LaunchedEffect(exoPlayer) {
+        var ticks = 0
+        while (true) {
+            rawPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (!isTranscodingNow.value && exoPlayer.duration > 0) {
+                totalDurationMs = exoPlayer.duration
+            }
+
+            if (
+                prefs.autoPlayNextEpisode &&
+                nextEpisodeNow.value != null &&
+                !upNextDismissedNow.value &&
+                totalDurationNow.value > 120_000L &&
+                effectivePosNow.value > 30_000L
+            ) {
+                val remMs = totalDurationNow.value - effectivePosNow.value
+                if (remMs <= 12_000L && upNextCountdown == null) {
+                    upNextCountdown = 12
+                }
+            }
+
+            ticks++
+            if (ticks % 8 == 0 && isPlayingNow.value) {
+                syncProgressNow.value(false)
+            }
+            delay(500)
+        }
+    }
+
+    // Up Next Countdown tick
+    LaunchedEffect(upNextCountdown, showSettingsDialog, showTracksDialog, isPlaying) {
+        if (showSettingsDialog || showTracksDialog || (!isPlaying && exoPlayer.playbackState != Player.STATE_ENDED)) return@LaunchedEffect
+        val current = upNextCountdown ?: return@LaunchedEffect
+        if (current <= 0) {
+            nextEpisodeNow.value?.let { ep ->
+                syncProgressNow.value(true)
+                switchEpisodeNow.value(ep)
+            }
+            return@LaunchedEffect
+        }
+        delay(1000)
+        upNextCountdown = current - 1
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying, showTracksDialog, showSettingsDialog, hudInteractionTick) {
+        if (controlsVisible && isPlaying && !showTracksDialog && !showSettingsDialog) {
+            delay(3800)
+            controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(showTracksDialog, showSettingsDialog, upNextCountdown != null, playerError) {
+        val target = when {
+            playerError != null -> retryFocus
+            showTracksDialog -> dialogFirstFocus
+            showSettingsDialog -> settingsFirstFocus
+            upNextCountdown != null -> upNextPlayFocus
+            else -> rootFocus
+        }
+        withFrameNanos { }
+        runCatching { target.requestFocus() }.onFailure { rootFocus.requestFocus() }
+    }
+
+    LaunchedEffect(seekBadgeText, hudInteractionTick) {
+        if (seekBadgeText != null) {
+            delay(1000)
+            seekBadgeText = null
+        }
+    }
+
+    fun seekToMs(targetMs: Long) {
+        val clamped = targetMs.coerceIn(0L, if (totalDurationMs > 0) totalDurationMs else Long.MAX_VALUE)
+        if (usingTranscodeFallback && clamped == effectivePosMs) return
+        if (!usingTranscodeFallback) {
+            exoPlayer.seekTo(clamped)
+            rawPosMs = clamped
+        } else {
+            rawPosMs = 0L
+            transcodeOffsetSec = clamped / 1000.0
+            isBuffering = true
+        }
+        hudInteractionTick++
+    }
+
+    fun seekDelta(deltaMs: Long) {
+        if (upNextCountdown != null) {
+            upNextCountdown = null
+            upNextDismissed = true
+        }
+        val label = if (deltaMs < 0) "-10s" else "+10s"
+        seekBadgeText = label
+        controlsVisible = true
+        val base = if (usingTranscodeFallback) (transcodeOffsetSec * 1000).toLong() + rawPosMs
+                   else exoPlayer.currentPosition.coerceAtLeast(0L)
+        seekPreviewSec = (base + deltaMs).coerceIn(0L, totalDurationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) / 1000
+        seekToMs(base + deltaMs)
+    }
+
+    fun togglePlayPause() {
+        if (exoPlayer.playbackState == Player.STATE_ENDED) {
+            seekToMs(0)
+            exoPlayer.play()
+        } else if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play()
+        hudInteractionTick++
+    }
+
+    fun selectQuality(nextQuality: String) {
+        if (quality == nextQuality && playerError == null && !isBuffering) {
+            showSettingsDialog = false
+            return
+        }
+        val position = effectivePosMs / 1000.0
+        quality = nextQuality
+        prefs.streamQuality = nextQuality
+        transcodeOffsetSec = position
+        rawPosMs = 0L
+        usingTranscodeFallback = nextQuality !in setOf("auto", "original")
+        isBuffering = true
+        showSettingsDialog = false
+        hudInteractionTick++
+    }
+
+    BackHandler {
+        when {
+            showTracksDialog -> showTracksDialog = false
+            showSettingsDialog -> showSettingsDialog = false
+            else -> onExit()
+        }
+    }
+
+    fun openAudio() {
+        extractTracks(exoPlayer.currentTracks)
+        controlsVisible = true
+        showTracksDialog = true
+    }
+
+    fun openOptions() {
+        controlsVisible = true
+        showSettingsDialog = true
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (key.action != KeyEvent.ACTION_DOWN || playerError != null ||
+                    showTracksDialog || showSettingsDialog) return@onPreviewKeyEvent false
+                val code = key.keyCode
+                if (upNextCountdown != null && code in listOf(KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+                    return@onPreviewKeyEvent false
+                when (code) {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekDelta(-10_000L)
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekDelta(10_000L)
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (key.repeatCount == 0) togglePlayPause()
+                        controlsVisible = true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> exoPlayer.play()
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { exoPlayer.pause(); controlsVisible = true }
+                    KeyEvent.KEYCODE_MEDIA_STOP -> onExit()
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CAPTIONS -> openAudio()
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> openOptions()
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> nextEpisode?.let { onSwitchEpisode(it) }
+                    else -> return@onPreviewKeyEvent false
+                }
+                true
+            }
+            .focusRequester(rootFocus)
+            .focusable()
+    ) {
+        // Hardware ExoPlayer Video Surface + Subtitle View
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    isFocusable = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    player = exoPlayer
+                    this.resizeMode = resizeMode
+                    subtitleView?.apply {
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
+                    }
+                }
+            },
+            update = { view ->
+                if (view.player != exoPlayer) view.player = exoPlayer
+                view.resizeMode = resizeMode
+                view.subtitleView?.apply {
+                    setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subTextSizeSp)
+                    val bg = if (subBlackBox) android.graphics.Color.argb(190, 0, 0, 0) else android.graphics.Color.TRANSPARENT
+                    setStyle(
+                        CaptionStyleCompat(
+                            android.graphics.Color.WHITE,
+                            bg,
+                            android.graphics.Color.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                            android.graphics.Color.BLACK,
+                            null
+                        )
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Buffering Spinner
+        if ((isPreparingTracks || isBuffering) && playerError == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = CineColors.NetflixRed, modifier = Modifier.size(48.dp))
+            }
+        }
+
+        // Keep the preview at the requested frame while playback resumes.
+        AnimatedVisibility(
+            visible = seekBadgeText != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Column(
+                Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xEF101115)).padding(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                TvImage(api.getThumbnailUrl(mediaType, media.id, seekPreviewSec), null,
+                    Modifier.size(160.dp, 90.dp).clip(RoundedCornerShape(7.dp)), 240, 136)
+                Text("${seekBadgeText.orEmpty()}    ${formatTimeSeconds(seekPreviewSec)}",
+                    modifier = Modifier.padding(vertical = 5.dp), color = Color.White,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Player Error Card
+        if (playerError != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xD9000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .width(460.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CineColors.Surface)
+                        .padding(28.dp)
+                ) {
+                    Text("Playback Error", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(playerError!!, color = Color(0xFFFCA5A5), fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TvActionButton("Retry", modifier = Modifier.focusRequester(retryFocus), primary = true, onClick = {
+                            playerError = null
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        })
+                        TvActionButton("Try 720p", onClick = {
+                            playerError = null
+                            selectQuality("720p")
+                        })
+                        TvActionButton("Back", onClick = onExit)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && playerError == null && !showTracksDialog &&
+                !showSettingsDialog && upNextCountdown == null,
+            enter = fadeIn(), exit = fadeOut()
+        ) {
+            val episode = mediaType == "episode"
+            val position = effectivePosMs.coerceAtLeast(0)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Color(0xB0000000), .28f to Color.Transparent,
+                .55f to Color.Transparent, 1f to Color(0xF8000000)
+            )).padding(horizontal = 36.dp, vertical = 26.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = Color.White)
+                    Text("Home", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.align(Alignment.BottomStart), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (episode) Text("S${media.seasonNumber}  E${media.episodeNumber}   ·   ${media.title}",
+                        color = Color.LightGray, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (episode) media.seriesTitle ?: media.title else media.title,
+                        color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Black,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(formatTimeSeconds(position / 1000), color = Color.White, fontSize = 14.sp)
+                        LinearProgressIndicator(
+                            progress = { (position.toFloat() / totalDurationMs.coerceAtLeast(1)).coerceIn(0f,1f) },
+                            modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
+                            color = CineColors.NetflixRed, trackColor = Color.White.copy(alpha = .36f))
+                        Text(if (totalDurationMs > 0) "−" + formatTimeSeconds((totalDurationMs-position)/1000) else "–:––",
+                            color = Color.White, fontSize = 14.sp)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
+                            tint = Color.Black, modifier = Modifier.size(40.dp).background(Color.White, CircleShape).padding(7.dp))
+                        Text(if (isPlaying) "OK  Pause" else "OK  Play", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("    ←  10s  →", color = Color.White)
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Rounded.Subtitles, null, tint = Color.White)
+                        Text("↑  Audio & subtitles", color = Color.White, fontSize = 15.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Icon(Icons.Rounded.Settings, null, tint = Color.White)
+                        Text("↓  Options", color = Color.White, fontSize = 15.sp)
+                    }
+                }
+            }
+        }
+
+        // ── UP NEXT END-CREDITS COUNTDOWN CARD ───────────────────────────────
+        if (upNextCountdown != null && nextEpisode != null && !showTracksDialog && !showSettingsDialog && playerError == null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 36.dp, bottom = 104.dp)
+                    .width(350.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xF0181818),
+                border = BorderStroke(1.5.dp, Color(0xFF404040))
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "UP NEXT IN ${upNextCountdown}s",
+                        color = CineColors.NetflixRed,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "S${nextEpisode!!.seasonNumber ?: 1} E${nextEpisode!!.episodeNumber ?: 1}: ${nextEpisode!!.title}",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvActionButton(
+                            text = "Play Now",
+                            primary = true,
+                            onClick = {
+                                syncProgress(completed = true)
+                                onSwitchEpisode(nextEpisode!!)
+                            },
+                            modifier = Modifier.focusRequester(upNextPlayFocus)
+                        )
+                        TvActionButton(
+                            text = "Dismiss",
+                            onClick = {
+                                upNextCountdown = null
+                                upNextDismissed = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── AUDIO & SUBTITLE TRACK + STYLE DIALOG ────────────────────────────
+        if (showTracksDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xCC000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .width(720.dp)
+                        .heightIn(max = 470.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF171717),
+                    border = BorderStroke(1.5.dp, Color(0xFF3A3A3A))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Audio & Subtitles", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                            TvActionButton(
+                                text = "Done",
+                                primary = true,
+                                onClick = { showTracksDialog = false }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(22.dp)
+                        ) {
+                            // Audio Tracks
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("AUDIO LANGUAGE", color = CineColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (usingTranscodeFallback && streamAudioTracks.isNotEmpty()) {
+                                        items(streamAudioTracks, key = { it.id }) { track ->
+                                            TrackRow(
+                                                label = track.label.ifBlank { track.language.uppercase() },
+                                                selected = track.id == selectedAudioBackendId.toString(),
+                                                modifier = if (track.id == streamAudioTracks.first().id) Modifier.focusRequester(dialogFirstFocus) else Modifier,
+                                                onClick = {
+                                                    if (selectedAudioBackendId.toString() == track.id) {
+                                                        showTracksDialog = false
+                                                        return@TrackRow
+                                                    }
+                                                    selectedAudioBackendId = track.id.toIntOrNull() ?: 0
+                                                    prefs.preferredAudioTrack = track.id
+                                                    transcodeOffsetSec = effectivePosMs / 1000.0
+                                                    rawPosMs = 0L
+                                                    isBuffering = true
+                                                    showTracksDialog = false
+                                                }
+                                            )
+                                        }
+                                    } else if (audioOptions.isEmpty()) {
+                                        item { Text("Default Audio", color = Color.White, fontSize = 14.sp) }
+                                    } else {
+                                        itemsIndexed(audioOptions) { index, opt ->
+                                            TrackRow(
+                                                label = opt.label,
+                                                selected = opt.selected,
+                                                modifier = if (index == 0) Modifier.focusRequester(dialogFirstFocus) else Modifier,
+                                                onClick = {
+                                                    selectedAudioBackendId = opt.backendId?.toIntOrNull() ?: 0
+                                                    prefs.preferredAudioTrack = selectedAudioBackendId.toString()
+                                                    if (usingTranscodeFallback) {
+                                                        transcodeOffsetSec = effectivePosMs / 1000.0
+                                                        rawPosMs = 0L
+                                                        isBuffering = true
+                                                    }
+                                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                        .buildUpon()
+                                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                                        .setOverrideForType(TrackSelectionOverride(opt.group.mediaTrackGroup, opt.trackIndex))
+                                                        .build()
+                                                    extractTracks(exoPlayer.currentTracks)
+                                                    showTracksDialog = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Subtitle Tracks
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("SUBTITLES", color = CineColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                if (streamSubtitleTracks.any { it.textSupported == false }) {
+                                    Text(
+                                        "Some image-based subtitle tracks are unavailable in streamed playback.",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        TrackRow(
+                                            label = "Off",
+                                            selected = subtitlesDisabled || subtitleOptions.none { it.selected },
+                                            modifier = if (audioOptions.isEmpty() && !(usingTranscodeFallback && streamAudioTracks.isNotEmpty())) Modifier.focusRequester(dialogFirstFocus) else Modifier,
+                                            onClick = {
+                                                preferredSubtitleId = "off"
+                                                prefs.preferredSubtitleTrack = "off"
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                                    .build()
+                                                subtitlesDisabled = true
+                                                showTracksDialog = false
+                                            }
+                                        )
+                                    }
+                                    itemsIndexed(subtitleOptions) { _, opt ->
+                                        TrackRow(
+                                            label = opt.label,
+                                            selected = !subtitlesDisabled && opt.selected,
+                                            onClick = {
+                                                preferredSubtitleId = opt.backendId ?: "off"
+                                                prefs.preferredSubtitleTrack = preferredSubtitleId
+                                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                    .buildUpon()
+                                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                    .setOverrideForType(TrackSelectionOverride(opt.group.mediaTrackGroup, opt.trackIndex))
+                                                    .build()
+                                                subtitlesDisabled = false
+                                                showTracksDialog = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Subtitle Appearance Bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("STYLE:", color = CineColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            TvPillChip(
+                                label = "Small",
+                                selected = subTextSizeSp == 18f,
+                                onClick = { subTextSizeSp = 18f; prefs.subtitleSize = 18f }
+                            )
+                            TvPillChip(
+                                label = "Normal",
+                                selected = subTextSizeSp == 22f,
+                                onClick = { subTextSizeSp = 22f; prefs.subtitleSize = 22f }
+                            )
+                            TvPillChip(
+                                label = "Large",
+                                selected = subTextSizeSp == 28f,
+                                onClick = { subTextSizeSp = 28f; prefs.subtitleSize = 28f }
+                            )
+                            TvPillChip(
+                                label = if (subBlackBox) "Box: On" else "Box: Off",
+                                selected = subBlackBox,
+                                onClick = { subBlackBox = !subBlackBox; prefs.subtitleBox = subBlackBox }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showSettingsDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xCC000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.width(720.dp).heightIn(max = 520.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF171717),
+                    border = BorderStroke(1.5.dp, Color(0xFF3A3A3A))
+                ) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Playback Options", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                            }
+                            nextEpisode?.let { ep ->
+                                TvActionButton("Next episode", onClick = { onSwitchEpisode(ep) })
+                            }
+                            TvActionButton(
+                                text = "Done",
+                                primary = true,
+                                onClick = { showSettingsDialog = false }
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("STREAM QUALITY", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("auto", "original", "1080p", "720p", "480p").forEach { option ->
+                                    TvPillChip(
+                                        label = option.uppercase(),
+                                        selected = quality == option,
+                                        onClick = { selectQuality(option) },
+                                        modifier = Modifier.then(if (option == quality) Modifier.focusRequester(settingsFirstFocus) else Modifier)
+                                    )
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("PLAYBACK SPEED", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
+                                    TvPillChip(
+                                        label = if (speed == 1f) "1× Normal" else "${speed}×",
+                                        selected = playbackSpeed == speed,
+                                        onClick = {
+                                            playbackSpeed = speed
+                                            prefs.playbackSpeed = speed
+                                            exoPlayer.setPlaybackSpeed(speed)
+                                            hudInteractionTick++
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("PICTURE SIZE", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "Fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                                    "Zoom" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                                    "Stretch" to AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                ).forEachIndexed { index, (label, mode) ->
+                                    TvPillChip(
+                                        label = label,
+                                        selected = resizeMode == mode,
+                                        onClick = {
+                                            resizeMode = mode
+                                            prefs.resizeMode = index
+                                            hudInteractionTick++
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("SUBTITLE SIZE", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("Small" to 18f, "Normal" to 22f, "Large" to 28f).forEach { (label, size) ->
+                                    TvPillChip(
+                                        label = label,
+                                        selected = subTextSizeSp == size,
+                                        onClick = {
+                                            subTextSizeSp = size
+                                            prefs.subtitleSize = size
+                                        }
+                                    )
+                                }
+                                TvPillChip(
+                                    label = if (subBlackBox) "Caption Box On" else "Caption Box Off",
+                                    selected = subBlackBox,
+                                    onClick = {
+                                        subBlackBox = !subBlackBox
+                                        prefs.subtitleBox = subBlackBox
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(8.dp),
+        color = when {
+            focused -> Color.White
+            selected -> Color(0xFF2D2D2D)
+            else -> Color(0xFF202020)
+        },
+        border = if (focused) BorderStroke(2.dp, Color.White) else null
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = if (focused) Color.Black else Color.White,
+                fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = if (focused) Color.Black else CineColors.NetflixRed,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+    }
+}

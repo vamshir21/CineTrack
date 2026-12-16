@@ -1,0 +1,6 @@
+-keep class com.cinetrack.tv.data.model.** { *; }
+-keepclassmembers class com.cinetrack.tv.data.model.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault
+-dontwarn okhttp3.**
+-dontwarn okio.**
