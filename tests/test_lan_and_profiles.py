@@ -186,6 +186,29 @@ class TestLanAndProfiles(unittest.TestCase):
         self.assertIn("lan_url", data)
         self.assertEqual(data["port"], 8088)
 
+    def test_tracks_includes_media_info(self):
+        """Tracks endpoint returns audio/subtitle tracks and media_info metadata."""
+        res = self.client.get(f"/api/stream/tracks/movie/{self.movie_id}")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("audio_tracks", data)
+        self.assertIn("subtitle_tracks", data)
+        self.assertIn("media_info", data)
+        self.assertEqual(data["media_info"]["container"], "mp4")
+
+    def test_vtt_offset_shifting(self):
+        """WebVTT cues shift backward accurately when streaming from a seek offset."""
+        from backend.routers.stream import _shift_vtt_timestamps
+        sample = (
+            "WEBVTT\n\n"
+            "00:00:10.000 --> 00:00:14.000\nEarly line\n\n"
+            "00:01:05.500 --> 00:01:09.000\nMain line\n"
+        )
+        shifted = _shift_vtt_timestamps(sample, 60.0)
+        self.assertNotIn("Early line", shifted)
+        self.assertIn("00:00:05.500 --> 00:00:09.000", shifted)
+        self.assertIn("Main line", shifted)
+
 
 if __name__ == "__main__":
     unittest.main()
