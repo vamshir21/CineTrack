@@ -58,7 +58,7 @@ def run_backend(port):
         "--port", str(port),
         "--log-level", "warning",
     ]
-    return subprocess.Popen(cmd, cwd=str(APP_DIR))
+    return subprocess.Popen(cmd, cwd=str(APP_DIR), env={**os.environ, "CINETRACK_PORT": str(port)})
 
 def launch_desktop_gui(port, backend_process):
     """Launch PyQt6 WebEngine desktop window."""
@@ -112,7 +112,10 @@ def launch_desktop_gui(port, backend_process):
 
     window.closeEvent = on_close
 
-    window.show()
+    if "--fullscreen" in sys.argv:
+        window.showFullScreen()
+    else:
+        window.show()
     return app.exec()
 
 def main():

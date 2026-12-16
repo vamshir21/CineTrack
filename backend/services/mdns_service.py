@@ -2,6 +2,7 @@
 mDNS Service: Broadcasts 'cinema.local' on the local network using Avahi and Zeroconf.
 Allows LAN devices (mobile, TV, tablets, PCs) to access CineTrack at http://cinema.local:8088
 """
+from backend import __version__
 import socket
 import logging
 import threading
@@ -66,7 +67,7 @@ def start_mdns(port: int = 8088, hostname: str = "cinema.local"):
                 server_name = f"{clean_hostname}."
                 desc = {
                     "name": "CineTrack",
-                    "version": "4.0",
+                    "version": __version__,
                     "path": "/",
                 }
 

@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from backend import __version__
 from backend.config import APP_DATA_DIR, ARTWORK_DIR, LOG_PATH, DEFAULT_SETTINGS
 
 # ── Logging setup ──────────────────────────────────────────────────────────────
@@ -51,7 +52,7 @@ async def lifespan(app: FastAPI):
 
     # Start mDNS broadcaster for cinema.local
     from backend.services.mdns_service import start_mdns, stop_mdns
-    start_mdns(port=8088, hostname="cinema.local")
+    start_mdns(port=int(os.environ.get("CINETRACK_PORT", "8088")), hostname="cinema.local")
 
     yield
 
@@ -63,7 +64,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="CineTrack API",
     description="Netflix-style local media center backend",
-    version="1.0.0",
+    version=__version__,
     lifespan=lifespan,
 )
 
@@ -119,5 +120,5 @@ def serve_frontend(full_path: str):
     index_file = os.path.join(frontend_dist, 'index.html')
     if os.path.exists(index_file):
         return FileResponse(index_file)
-    return {"status": "ok", "app": "CineTrack", "version": "1.0.0"}
+    return {"status": "ok", "app": "CineTrack", "version": __version__}
 

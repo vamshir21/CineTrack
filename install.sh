@@ -33,12 +33,12 @@ echo "▶ Installing Python backend & desktop dependencies..."
 ./venv/bin/pip install -q \
     fastapi uvicorn sqlalchemy pydantic python-vlc \
     aiofiles requests python-dotenv alembic httpx websockets \
-    pywebview PyQt6 PyQt6-WebEngine
+    zeroconf PyQt6 PyQt6-WebEngine
 
 # Install Node deps
 echo "▶ Installing Node.js dependencies..."
 cd frontend
-npm install --silent
+npm ci --silent
 echo "▶ Building frontend..."
 npm run build
 cd ..
@@ -49,7 +49,16 @@ mkdir -p ~/.cinetrack/artwork
 # Register Ubuntu desktop application launcher and icons
 echo "▶ Registering Ubuntu desktop application launcher..."
 mkdir -p ~/.local/share/applications
-cp cinetrack.desktop ~/.local/share/applications/cinetrack.desktop
+python3 - "$SCRIPT_DIR" <<'PYTHON'
+from pathlib import Path
+import sys
+launcher = str(Path(sys.argv[1]) / "launch-cinetrack.sh")
+launcher = launcher.replace("%", "%%")
+for char in ('\\', '"', '$', '`'):
+    launcher = launcher.replace(char, '\\' + char)
+entry = Path("cinetrack.desktop").read_text().replace("/usr/bin/cinetrack", f'"{launcher}"')
+(Path.home() / ".local/share/applications/cinetrack.desktop").write_text(entry)
+PYTHON
 chmod +x ~/.local/share/applications/cinetrack.desktop
 
 for s in 32 48 64 128 256 512; do
