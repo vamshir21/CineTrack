@@ -11,6 +11,8 @@ The TV app streams from the Ubuntu server. Both devices need access to the same 
 3. Open CineTrack TV. Choose the discovered server or enter the LAN address manually. Dismiss the keyboard and press Down to reach **Connect Server**.
 4. Choose your profile. Use the same profile on the laptop to share playback progress.
 
+![Featured row with the selected movie outlined in white](screenshots/android-tv-home.png)
+
 ## Remote controls
 
 | Button | Home | Playing a title |
@@ -21,6 +23,12 @@ The TV app streams from the Ubuntu server. Both devices need access to the same 
 | Back | Open navigation from the content area. | Close the current menu, or go directly to Home. |
 
 Use **Right** from the Home sidebar item to return to the selected card. **Surprise me** opens the details of an unwatched suggestion. If there are no eligible titles, the action is hidden.
+
+## Choose an episode
+
+Open a series from the library. Select a season, move down to the episode list and press **OK** on an episode to play it.
+
+![Series details with the season selector and episode list](screenshots/android-tv-details.png)
 
 ## Tune playback
 
