@@ -46,6 +46,14 @@ gradle -p tv assembleDebug
 adb install -r tv/app/build/outputs/apk/debug/app-debug.apk
 ```
 
+After building, run the episode credit timing checks from the repository root. These exercise the compiled Kotlin logic for labelled credits, estimated credits, post-credit scenes, manual dismissal and the fallback window.
+
+```bash
+classes=tv/app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes
+stdlib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" -name 'kotlin-stdlib-2*.jar' -print -quit)
+java -ea -cp "$classes:$stdlib" tests/UpNextTest.java
+```
+
 Use a separate emulator for debug builds when a production APK with a different signature is installed. To reach a server running on the emulator host, enter `10.0.2.2:8088`.
 
 For a signed build, create a private `tv/signing.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Resolve relative keystore paths from `tv/`. Keep the keystore and signing properties outside Git. Set `GRADLE_BIN` if Gradle is not on PATH, then run `./tv/build-apk.sh`. The output is `tv/CineTrack-TV.apk`. Android updates require the original signing key.
