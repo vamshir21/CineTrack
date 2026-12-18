@@ -8,7 +8,7 @@ from pathlib import Path
 import requests
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal, QPoint
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
-from PyQt6.QtGui import QCursor, QKeySequence, QPixmap
+from PyQt6.QtGui import QCursor, QKeySequence
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 from .library import resolve
 from .captions import Captions
 from .surface import Surface
+from .previews import Previews
 from .probe import probe
 
 
@@ -158,7 +159,9 @@ class Cinema(QWidget):
         self.preview.hide()
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
-        self.preview_timer.timeout.connect(self.thumbnail)
+        self.preview_timer.timeout.connect(
+            lambda: self.previews.fetch(self.preview_bucket)
+        )
         self.preview_expiry = QTimer(self)
         self.preview_expiry.setSingleShot(True)
         self.preview_expiry.timeout.connect(self.hide_preview)
@@ -167,7 +170,7 @@ class Cinema(QWidget):
         self.timeline.departed.connect(self.hide_preview)
         self.timeline.sliderReleased.connect(self.hide_preview)
         self.network = QNetworkAccessManager(self)
-        self.request = None
+        self.previews = Previews(self)
         self.preview_bucket = None
         self.segment_timer = QTimer(self)
         self.segment_timer.setSingleShot(True)
@@ -307,9 +310,6 @@ class Cinema(QWidget):
         self.preview_timer.stop()
         self.preview_expiry.stop()
         self.preview_bucket = None
-        if self.request:
-            reply, self.request = self.request, None
-            reply.abort()
 
     def scrub(self, position):
         if not self.duration or self.pip or not self.player:
@@ -321,10 +321,12 @@ class Cinema(QWidget):
             self.elapsed.setText(clock(position))
         if self.preview_bucket != bucket:
             self.preview_bucket = bucket
-            self.still.setText("Loading frame…")
-            if not self.preview_timer.isActive() and not self.request:
-                self.preview_timer.start(90)
+            self.previews.paint(bucket)
+            self.preview_timer.start(85)
         self.preview_clock.setText(clock(position))
+        self.place_preview(position)
+
+    def place_preview(self, position):
         self.preview.adjustSize()
         x = self.timeline.x() + int(self.timeline.width() * position / self.duration)
         self.preview.move(
@@ -336,36 +338,6 @@ class Cinema(QWidget):
         )
         self.preview.raise_()
         self.preview.show()
-
-    def thumbnail(self):
-        if not self.item or self.preview_bucket is None:
-            return
-        bucket = self.preview_bucket
-        url = f"{self.shell.origin}/api/stream/thumbnail/{self.item['kind']}/{self.item['id']}?t={bucket}"
-        reply = self.network.get(QNetworkRequest(QUrl(url)))
-        self.request = reply
-
-        def done():
-            reply.deleteLater()
-            if self.request is not reply:
-                return
-            self.request = None
-            if self.preview_bucket != bucket:
-                self.thumbnail()
-                return
-            image = QPixmap()
-            if not reply.error().value and image.loadFromData(reply.readAll()):
-                self.still.setPixmap(
-                    image.scaled(
-                        self.still.size(),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
-                    )
-                )
-            else:
-                self.still.setText("Preview unavailable")
-
-        reply.finished.connect(done)
 
     def load_segments(self):
         if not self.item or self.segment_request:
@@ -463,6 +435,8 @@ class Cinema(QWidget):
         return (
             *self.audio_options(),
             "--no-video-title-show",
+            "--swscale-mode=9",
+            "--avcodec-skip-frame=-1",
             "--no-snapshot-preview",
             "--freetype-background-opacity="
             + str(self.shell.prefs.value("captionBg", 0)),
@@ -471,9 +445,7 @@ class Cinema(QWidget):
             "--sub-margin=" + str(self.shell.prefs.value("captionMargin", 0)),
             "--avcodec-hw="
             + (
-                "any"
-                if self.shell.prefs.value("hardware", False, type=bool)
-                else "none"
+                "any" if self.shell.prefs.value("hardware", True, type=bool) else "none"
             ),
             "--freetype-rel-fontsize=" + str(self.shell.prefs.value("captionSize", 16)),
         )
@@ -1103,8 +1075,11 @@ class Cinema(QWidget):
                 self.aspect(ratio)
                 if paused:
                     p.set_pause(1)
+        first_duration = not self.duration
         self.duration = max(0, p.get_length())
         self.position = max(0, p.get_time())
+        if first_duration and self.duration:
+            self.previews.start(self.position)
         self.update_marker()
         self.toggle.setText("Resume" if state == vlc.State.Paused else "Pause")
         if not self.timeline.isSliderDown():
@@ -1151,6 +1126,7 @@ class Cinema(QWidget):
         self.timer.stop()
         self.dismiss()
         self.hide_preview()
+        self.previews.reset()
         self.segment_timer.stop()
         if self.segment_request:
             reply, self.segment_request = self.segment_request, None

@@ -562,6 +562,11 @@ def test():
     QTest.qWait(600)
     click("−10 s")
     QTest.qWait(500)
+    until(lambda: c.previews.sheet is not None)
+    c.scrub(27000)
+    assert c.still.isVisible() and not c.still.pixmap().isNull()
+    assert c.still.text() == ""
+    c.hide_preview()
     QTest.mousePress(
         c.timeline, Qt.MouseButton.LeftButton, pos=QPoint(c.timeline.width() // 5, 8)
     )
@@ -677,7 +682,7 @@ def test():
         ("Hardware decoding", "hardware"),
         ("Daily on startup", "daily"),
     ):
-        for state in (True, False):
+        for state in (False, True) if pref == "hardware" else (True, False):
             press(label)
             until(lambda: w.prefs.value(pref, False, type=bool) == state)
     backupfile = folder / "preferences.json"

@@ -381,7 +381,7 @@ class Window(QMainWindow):
                 "seconds": int(time.monotonic() - self.started),
                 "online": self.power.state == "online",
                 "tray": self.tray.isVisible(),
-                "hardware": self.prefs.value("hardware", False, type=bool),
+                "hardware": self.prefs.value("hardware", True, type=bool),
                 "daily": self.prefs.value("daily", False, type=bool),
                 "background": self.prefs.value("background", False, type=bool),
             }

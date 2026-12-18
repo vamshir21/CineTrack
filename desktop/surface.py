@@ -3,6 +3,7 @@
 import ctypes as c
 import time
 
+from PyQt6 import sip
 from PyQt6.QtCore import QRect, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QPainter, QLinearGradient, QColor
 from PyQt6.QtWidgets import QWidget
@@ -57,8 +58,8 @@ class Surface(QWidget):
             _, addr, w, h, pitch = self.buffers[token]
             # VLC reuses this buffer immediately after display returns.
             self.frame = QImage(
-                c.string_at(addr, pitch * h), w, h, pitch, QImage.Format.Format_RGB32
-            )
+                sip.voidptr(addr), w, h, pitch, QImage.Format.Format_RGB32
+            ).copy()
             self.repaint_ready.emit()
 
         @vlc.CallbackDecorators.VideoCleanupCb
@@ -89,6 +90,15 @@ class Surface(QWidget):
             (self.width() - width) // 2, (self.height() - height) // 2, width, height
         )
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        # Downsample in physical pixels. QPainter's bilinear transform alone
+        # discards detail when shrinking a UHD source onto a smaller display.
+        pixels = rect.size() * self.devicePixelRatioF()
+        if not pixels.isEmpty() and image.width() > pixels.width() * 1.25:
+            image = image.scaled(
+                pixels,
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
         painter.drawImage(rect, image)
         if not self.cinema.top.isHidden():
             gradient = QLinearGradient(0, 0, 0, self.height())

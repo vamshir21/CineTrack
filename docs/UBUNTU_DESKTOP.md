@@ -33,7 +33,11 @@ Use **Options** for speed, aspect ratio and video information. **Mini** shrinks 
 
 Scroll on the video to adjust volume. Press **.** to step one frame. **Options** includes a sleep timer and optional automatic skipping of labelled intros, recaps and credits. For unlabelled episodes, CineTrack looks for repeated opening music in another episode of the same season when FFmpeg supports Chromaprint. It also looks for changing light text on dark backgrounds near the end of a video. These estimates only show a skip button. Automatic skipping applies exclusively to named chapters. After a break of at least 30 minutes, resume includes eight seconds of context.
 
-Hover over the timeline, drag it or seek with the arrow keys to preview a frame. Frames are sampled every two seconds. **Previous** and **Next** use locally prepared episode files where available. With autoplay enabled, choose **Options → Next episode without countdown** to continue immediately at the end.
+The built-in player opens the original file directly. Hardware decoding defaults to automatic unless you have already chosen a setting. CineTrack scales to the display’s physical pixel size. The Qt video surface still outputs 8 bits per colour channel, so it cannot deliver native 10-bit HDR.
+
+Hover over the timeline, drag it or seek with the arrow keys to preview a frame. The server prepares 48 to 384 frames per title and keeps the latest 128 preview sheets in `~/.cinetrack/stream_cache/storyboards-v1`. The cache includes images from watched media. A file change triggers a rebuild. Nearby detailed frames are fetched at two-second intervals. The time appears immediately, even if a first preview is still being prepared.
+
+**Previous** and **Next** use locally prepared episode files where available. With autoplay enabled, choose **Options → Next episode without countdown** to continue immediately at the end.
 
 Open **Subtitles → Subtitle appearance** to preview text size, colour, background and bottom margin during playback. Save to keep your changes. Bitmap captions and tracks that cannot be converted retain VLC rendering.
 
