@@ -11,7 +11,7 @@ import json
 import mimetypes
 import threading
 from functools import lru_cache
-from backend.services import segments
+from backend.services import segments, storyboards
 import logging
 import subprocess
 from typing import Optional, List, Dict, Any
@@ -345,7 +345,7 @@ def build_transcode_stream(
 
     cmd.extend([
         "-i", file_path,
-        "-map", "0:v:0",
+        "-map", "0:V:0",
         "-map", f"0:a:{audio}?",
     ])
 
@@ -383,8 +383,11 @@ def build_transcode_stream(
         and quality in ("auto", "original")
     )
 
-    if can_copy_h264:
+    # Original is strict, including when only the audio needs processing.
+    if quality == "original" or can_copy_h264:
         cmd.extend(["-c:v", "copy"])
+        if vcodec == "hevc":
+            cmd.extend(["-tag:v", "hvc1"])
     else:
         if target_height is not None:
             cmd.extend(["-vf", f"scale=-2:min({target_height}\\,ih)"])
@@ -652,6 +655,21 @@ def playback_segments(media_type: str, media_id: int, db: Session = Depends(get_
         ).order_by(Episode.episode_number).all()
         other = next((s.file_path for s in siblings if s.file_path and os.path.isfile(s.file_path)), None)
     return segments.lookup(path, other)
+
+
+@router.get("/storyboard/{media_type}/{media_id}")
+def get_storyboard(media_type: str, media_id: int, db: Session = Depends(get_db)):
+    path = _resolve_media_file(media_type, media_id, db)
+    if not path:
+        raise HTTPException(404, "Media file not found")
+    db.close()  # Release the connection before scanning a long video.
+    try:
+        sheet = storyboards.sheet(path)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise HTTPException(404, "Seek sheet unavailable")
+    if sheet is None:
+        return Response(status_code=202, headers={"Retry-After": "3"})
+    return Response(content=sheet, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 _preview_slots = threading.BoundedSemaphore(2)
