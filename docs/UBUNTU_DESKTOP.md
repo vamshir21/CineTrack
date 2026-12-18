@@ -12,6 +12,10 @@ sudo apt install ./cinetrack_5.0.0+desktop5_all.deb
 
 Launch **CineTrack** from the applications menu or run `cinetrack` in a terminal. If you previously used a checkout, its launcher runs the source tree independently of the package. Both use the same library under `~/.cinetrack/`.
 
+## Saved settings
+
+CineTrack remembers the playback engine, browser audio and subtitle preferences, preview and motion toggles, spoiler visibility, library layout and card width on this laptop. These settings survive a restart even if the local port changes. Preferences that were lost before this fix need to be selected once more. Use **Save** on settings panels that offer it.
+
 ## Watch
 
 Choose **Settings → Playback → Auto** to use the integrated libVLC player. The browser player and external VLC remain selectable. Right-click a poster to open its actions or use **Tab** and **Enter** to browse. **Space** on a card plays a movie or opens the episode list. Continue Watching resumes on the first click.
@@ -26,8 +30,11 @@ Choose **Settings → Playback → Auto** to use the integrated libVLC player. T
 | D | Toggle live diagnostics for resolution, frame rate, dropped frames, input rate and buffering |
 | N / P | Next or previous episode |
 | F / F11 | Toggle full screen |
+| Ctrl Q | Quit CineTrack. If sharing is active, confirm before disconnecting devices. |
 | Esc | Leave mini-player or return to browsing |
 | ? | Show player shortcuts |
+
+Returning to the library from fullscreen playback restores the window controls and the previous normal or maximized state. F11 also leaves fullscreen while browsing.
 
 Use **Options** for speed, aspect ratio and video information. **Mini** shrinks the window. Double-click the video to restore it. Always-on-top behavior depends on the window manager.
 

@@ -28,6 +28,13 @@ Vite proxies `/api` to port 8088. Use the backend address for the TV. See `/docs
 
 **Checks:** use `./venv/bin/python -m unittest discover tests` for the Python suite and `npm --prefix frontend run build` for the production web build.
 
+After building the frontend, run the Ubuntu GUI checks in a desktop session. The restart check saves preferences, exits the application and opens it on another loopback port. The playback check includes returning from fullscreen with Escape, Back and the end of an episode. Both use disposable libraries.
+
+```bash
+./venv/bin/python tests/desktop_restart.py
+./venv/bin/python tests/desktop_smoke.py
+```
+
 ### Build a Debian package
 
 ```bash
