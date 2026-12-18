@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 from .library import resolve
 from .captions import Captions
 from .surface import Surface
+from .up_next import UpNext
 from .previews import Previews
 from .probe import probe
 
@@ -179,6 +180,7 @@ class Cinema(QWidget):
         self.pip = False
         self.panel = None
         self.skip_marker.raise_()
+        self.up_next = UpNext(self)
         layout.addWidget(self.timeline)
         bottom = QHBoxLayout()
         self.bottom = QWidget()
@@ -280,6 +282,9 @@ class Cinema(QWidget):
             eq.release()
 
     def keyPressEvent(self, event):
+        if self.up_next.handle(event):
+            event.accept()
+            return
         action = self.keys.get(event.keyCombination().toCombined())
         if event.text() == "?":
             action = self.help
@@ -539,6 +544,8 @@ class Cinema(QWidget):
             )
             path = neighbor and neighbor["file_path"]
             exists = bool(path and Path(path).is_file())
+            if exists and direction == 1:
+                self.up_next.prepare(neighbor)
             button.setEnabled(exists)
             button.setToolTip(
                 (neighbor["title"] or "Episode") if exists else "No available episode"
@@ -980,6 +987,9 @@ class Cinema(QWidget):
             ),
             None,
         )
+        if self.marker and self.marker[2] == "credits" and self.up_next.next_item:
+            self.skip_marker.hide()
+            return
         if not self.marker or self.marker == self.last_marker:
             self.skip_marker.hide()
             return
@@ -1028,16 +1038,18 @@ class Cinema(QWidget):
             if not self.deadline:
                 self.position = self.duration
                 self.persist()
-                if not self.item.get("queue") and (
-                    self.item["kind"] != "episode" or not self.item["auto"]
-                ):
-                    self.finish()
+                if self.item["kind"] == "episode":
+                    if (
+                        self.item["auto"]
+                        and self.up_next.next_item
+                        and not self.up_next.dismissed
+                    ):
+                        self.up_next.advance()
+                    else:
+                        self.finish()
                     return
-                if self.item["kind"] == "episode" and self.shell.prefs.value(
-                    "instantNext", False, type=bool
-                ):
-                    self.deadline = now
-                    self.adjacent(1)
+                if not self.item.get("queue"):
+                    self.finish()
                     return
                 self.deadline = now + (
                     min(120, int(self.item["countdown"]))
@@ -1081,6 +1093,8 @@ class Cinema(QWidget):
         if first_duration and self.duration:
             self.previews.start(self.position)
         self.update_marker()
+        if self.up_next.refresh(state == vlc.State.Playing):
+            return
         self.toggle.setText("Resume" if state == vlc.State.Paused else "Pause")
         if not self.timeline.isSliderDown():
             self.timeline.setRange(0, self.duration)
@@ -1116,6 +1130,7 @@ class Cinema(QWidget):
         self.shell.warning.emit("Playback progress could not be saved.")
 
     def stop(self, reuse=False):
+        self.up_next.reset()
         self.captions.reset()
         self.diagnostics.hide()
         for prepared in self.prepared.values():

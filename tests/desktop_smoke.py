@@ -719,13 +719,47 @@ def test():
         db.add(TVSeries(id=1, title="Test series"))
         for num in (1, 2):
             file = folder / f"ep{num}.mkv"
-            shutil.copyfile(clip, file)
+            if num == 1:
+                chapters.write_text(""";FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=22000
+title=Story
+[CHAPTER]
+TIMEBASE=1/1000
+START=22000
+END=40000
+title=End Credits
+""")
+                subprocess.run(
+                    [
+                        str(ffmpeg),
+                        "-v",
+                        "error",
+                        "-i",
+                        str(clip),
+                        "-i",
+                        str(chapters),
+                        "-map",
+                        "0",
+                        "-map_chapters",
+                        "1",
+                        "-c",
+                        "copy",
+                        str(file),
+                    ],
+                    check=True,
+                )
+            else:
+                shutil.copyfile(clip, file)
             db.add(
                 Episode(
                     id=num,
                     series_id=1,
                     season_number=1,
                     episode_number=num,
+                    title=f"Chapter {num}",
                     file_path=str(file),
                 )
             )
@@ -738,6 +772,57 @@ def test():
         click(name)
         until(lambda: c.ready and c.item["id"] == num)
         assert c.engine is engine
+    card = c.up_next
+    until(lambda: any(m[2] == "credits" for m in c.segments))
+    until(lambda: card.art.pixmap() is not None and not card.art.pixmap().isNull())
+    assert not card.isVisible()
+    c.seek(22500)
+    until(card.isVisible)
+    assert c.position < 25000 and card.heading.text().startswith("UP NEXT IN")
+    assert card.series.text() == "Test series" and "Chapter 2" in card.episode.text()
+    click("Pause")
+    until(lambda: c.toggle.text() == "Resume")
+    left = card.left
+    QTest.qWait(1100)
+    assert left == card.left
+    QTest.keyClick(c, Qt.Key.Key_Right)
+    QTest.keyClick(c, Qt.Key.Key_Return)
+    assert card.dismissed and not card.isVisible()
+    click("Resume")
+    c.seek(c.duration - 1500)
+    until(lambda: c.player is None)
+    print("Watch Credits cancels autoplay")
+
+    def play_first():
+        item = resolve("episode", 1, 1)
+        item.update(start=0, countdown="2", auto=True)
+        w.play(item)
+        until(lambda: c.ready and any(m[2] == "credits" for m in c.segments))
+
+    play_first()
+    c.segments = [(22000, 30000, "credits", "chapter")]
+    w.prefs.setValue("binge", True)
+    c.seek(22500)
+    until(card.isVisible)
+    assert card.heading.text() == "UP NEXT"
+    QTest.qWait(2500)
+    assert c.item["id"] == 1 and c.position < 30000
+    c.seek(31000)
+    until(lambda: not card.isVisible())
+    assert c.item["id"] == 1
+    w.prefs.setValue("binge", False)
+    c.segments = []
+    c.item["countdown"] = "10"
+    until(card.isVisible)
+    click("Play Now")
+    until(lambda: c.ready and c.item["id"] == 2)
+    assert not card.isVisible() and card.next_item is None
+    play_first()
+    c.seek(22500)
+    until(card.isVisible)
+    until(lambda: c.ready and c.item["id"] == 2)
+    print("Credit countdown, fallback, final episode and post-credit scene passed")
+    play_first()
     click("Options", "Next episode without countdown")
     c.seek(c.duration - 1800)
     until(lambda: c.ready and c.item["id"] == 2)
