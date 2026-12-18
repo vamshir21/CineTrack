@@ -9,6 +9,9 @@ import os
 import re
 import json
 import mimetypes
+import threading
+from functools import lru_cache
+from backend.services import segments
 import logging
 import subprocess
 from typing import Optional, List, Dict, Any
@@ -312,6 +315,8 @@ def build_transcode_stream(
     audio: int,
     start: float,
     quality: str,
+    normalize: bool = False,
+    surround: bool = False,
 ) -> StreamingResponse:
     """
     Build real-time FFmpeg transcode/remux stream:
@@ -321,7 +326,8 @@ def build_transcode_stream(
     if not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="Media file not found on disk")
 
-    info = probe_media_info(file_path)["media_info"]
+    probed = probe_media_info(file_path)
+    info = probed["media_info"]
     vcodec = (info.get("video_codec") or "").lower()
     pix_fmt = (info.get("pix_fmt") or "").lower()
 
@@ -395,10 +401,14 @@ def build_transcode_stream(
             "-threads", "0",
         ])
 
+    tracks = probed["audio_tracks"]
+    multichannel = surround and 0 <= audio < len(tracks) and (tracks[audio].get("channels") or 2) >= 6
+    if normalize:
+        cmd.extend(["-af", "dynaudnorm=f=150:g=7:p=0.9:m=5"])
     cmd.extend([
         "-c:a", "aac",
-        "-ac", "2",
-        "-b:a", "192k",
+        "-ac", "6" if multichannel else "2",
+        "-b:a", "448k" if multichannel else "192k",
         "-sn",
         "-movflags", "frag_keyframe+empty_moov+default_base_moof",
         "-frag_duration", "1000000",
@@ -538,6 +548,8 @@ def stream_movie(
     format: str = Query("direct", description="Stream mode: direct, mp4, or webm"),
     start: float = Query(0.0, ge=0.0, description="Seek offset in seconds for transcoded streams"),
     quality: str = Query("auto", description="Quality: auto, original, 1080p, 720p, 480p"),
+    normalize: bool = False,
+    surround: bool = False,
     db: Session = Depends(get_db),
 ):
     """Stream a movie file to HTML5 <video> (HTTP 206 direct play or live adaptive transcode)."""
@@ -546,7 +558,7 @@ def stream_movie(
         raise HTTPException(status_code=404, detail="Movie not found")
 
     if format in ("mp4", "webm"):
-        return build_transcode_stream(movie.file_path, format, audio, start, quality)
+        return build_transcode_stream(movie.file_path, format, audio, start, quality, normalize, surround)
 
     file_to_stream = movie.file_path
     if audio > 0:
@@ -563,6 +575,8 @@ def stream_episode(
     format: str = Query("direct", description="Stream mode: direct, mp4, or webm"),
     start: float = Query(0.0, ge=0.0, description="Seek offset in seconds for transcoded streams"),
     quality: str = Query("auto", description="Quality: auto, original, 1080p, 720p, 480p"),
+    normalize: bool = False,
+    surround: bool = False,
     db: Session = Depends(get_db),
 ):
     """Stream an episode file to HTML5 <video> (HTTP 206 direct play or live adaptive transcode)."""
@@ -571,7 +585,7 @@ def stream_episode(
         raise HTTPException(status_code=404, detail="Episode not found")
 
     if format in ("mp4", "webm"):
-        return build_transcode_stream(ep.file_path, format, audio, start, quality)
+        return build_transcode_stream(ep.file_path, format, audio, start, quality, normalize, surround)
 
     file_to_stream = ep.file_path
     if audio > 0:
@@ -624,50 +638,52 @@ def get_media_subtitles(
     )
 
 
+@router.get("/segments/{media_type}/{media_id}")
+def playback_segments(media_type: str, media_id: int, db: Session = Depends(get_db)):
+    path = _resolve_media_file(media_type, media_id, db)
+    if not path:
+        raise HTTPException(404, "Media not found")
+    other = None
+    if media_type == "episode":
+        ep = db.get(Episode, media_id)
+        siblings = db.query(Episode).filter(
+            Episode.series_id == ep.series_id, Episode.season_number == ep.season_number,
+            Episode.id != ep.id, Episode.file_path != path,
+        ).order_by(Episode.episode_number).all()
+        other = next((s.file_path for s in siblings if s.file_path and os.path.isfile(s.file_path)), None)
+    return segments.lookup(path, other)
+
+
+_preview_slots = threading.BoundedSemaphore(2)
+
+
+@lru_cache(maxsize=128)
+def _thumbnail(path, revision, bucket):
+    with _preview_slots:
+        return subprocess.check_output([
+            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+            "-threads", "1", "-ss", str(bucket), "-i", path, "-map", "0:V:0",
+            "-frames:v", "1", "-vf", "scale=320:180:force_original_aspect_ratio=decrease",
+            "-q:v", "5", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1",
+        ], timeout=6, stderr=subprocess.DEVNULL)
+
+
 @router.get("/thumbnail/{media_type}/{media_id}")
 def get_scrub_thumbnail(
-    media_type: str,
-    media_id: int,
-    t: float = Query(0.0, ge=0.0, description="Timestamp in seconds"),
+    media_type: str, media_id: int, t: float = Query(0.0, ge=0.0, le=604800),
     db: Session = Depends(get_db),
 ):
-    """Extract and cache a scrub-bar preview frame near timestamp t (10s bucketed)."""
-    file_path = _resolve_media_file(media_type, media_id, db)
-    if not file_path or not os.path.isfile(file_path):
-        raise HTTPException(status_code=404, detail="Media file not found")
-
-    bucket = max(0, int(t // 10) * 10)
-    STREAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_file = STREAM_CACHE_DIR / f"thumb_{media_type}_{media_id}_{bucket}.jpg"
-
-    if cache_file.exists() and os.path.getsize(cache_file) > 200:
-        return Response(
-            content=cache_file.read_bytes(),
-            media_type="image/jpeg",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
-
+    path = _resolve_media_file(media_type, media_id, db)
+    if not path or not os.path.isfile(path):
+        raise HTTPException(404, "Media file not found")
     try:
-        cmd = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-ss", str(bucket),
-            "-i", file_path,
-            "-frames:v", "1",
-            "-vf", "scale=240:-2",
-            "-q:v", "6",
-            str(cache_file),
-        ]
-        subprocess.run(cmd, timeout=6, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-        if cache_file.exists() and os.path.getsize(cache_file) > 0:
-            return Response(
-                content=cache_file.read_bytes(),
-                media_type="image/jpeg",
-                headers={"Cache-Control": "public, max-age=86400"},
-            )
-    except Exception as e:
-        logger.debug("Thumbnail extraction failed at %ss for %s %s: %s", bucket, media_type, media_id, e)
-
-    raise HTTPException(status_code=404, detail="Preview frame unavailable")
+        image = _thumbnail(path, os.stat(path).st_mtime_ns, int(t // 2) * 2)
+        if image:
+            return Response(content=image, media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=60"})
+    except (OSError, subprocess.SubprocessError) as error:
+        logger.debug("Preview unavailable: %s", error)
+    raise HTTPException(404, "Preview frame unavailable")
 
 
 @router.get("/tracks/{media_type}/{media_id}")
