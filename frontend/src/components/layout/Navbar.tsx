@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { settingsApi } from '../../api/settings';
 import { useSharing } from '../../desktop/Sharing';
 import React, { useState, useEffect, useRef } from 'react';
 import { desktop } from '../../desktop/host';
@@ -27,6 +29,7 @@ interface NavbarProps {
 }
 
 export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }: NavbarProps = {}) {
+  const queryClient = useQueryClient();
   const { data: sharing } = useSharing();
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -67,6 +70,11 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
     const next = currentTheme === 'light' ? 'dark' : 'light';
     setCurrentTheme(next);
     applyTheme(next);
+    if (desktop) {
+      settingsApi.updateSetting('theme', next)
+        .then(() => queryClient.invalidateQueries({ queryKey: ['settings'] }))
+        .catch(() => applyTheme(currentTheme));
+    }
   };
 
   const handleSearch = (e: React.FormEvent) => {

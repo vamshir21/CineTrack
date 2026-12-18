@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useProfileStore } from '../store/profileStore'
 import { scannerApi } from '../api/scanner'
 import { libraryApi } from '../api/library'
-import { host } from './host'
+import { host, savePreference } from './host'
 import { NowPlaying } from './NowPlaying'
 import { SharingControls } from './Sharing'
 
@@ -67,7 +67,7 @@ export function SettingsIndex({ admin }: { admin: boolean }) {
         <button
           aria-pressed={trailers}
           onClick={() => {
-            localStorage.cineTrailers = trailers ? 'off' : 'on'
+            savePreference('cineTrailers', trailers ? 'off' : 'on')
             setTrailers(!trailers)
           }}
         >
@@ -76,7 +76,7 @@ export function SettingsIndex({ admin }: { admin: boolean }) {
         <button
           aria-pressed={quiet}
           onClick={() => {
-            localStorage.cineMotion = quiet ? 'on' : 'off'
+            savePreference('cineMotion', quiet ? 'on' : 'off')
             document.documentElement.classList.toggle('quiet', !quiet)
             setQuiet(!quiet)
           }}
@@ -86,7 +86,7 @@ export function SettingsIndex({ admin }: { admin: boolean }) {
         <button
           aria-pressed={spoilers}
           onClick={() => {
-            localStorage.cineSpoilers = spoilers ? 'show' : 'hide'
+            savePreference('cineSpoilers', spoilers ? 'show' : 'hide')
             setSpoilers(!spoilers)
           }}
         >

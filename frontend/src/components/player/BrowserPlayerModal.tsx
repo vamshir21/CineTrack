@@ -1,3 +1,4 @@
+import { savePreference } from '../../desktop/host';
 import { usePlaybackLink } from '../../desktop/usePlaybackLink';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -873,7 +874,7 @@ export const BrowserPlayerModal: React.FC = () => {
     }
     const curPos = effectiveCurrentTime;
     setSelectedAudioId(track.id);
-    localStorage.setItem('cinetrack_preferred_audio', track.id);
+    savePreference('cinetrack_preferred_audio', track.id);
 
     const nextFmt: StreamFormat = browserCaps.supportsH264 ? 'mp4' : 'webm';
     setIsBuffering(true);
@@ -892,7 +893,7 @@ export const BrowserPlayerModal: React.FC = () => {
       return;
     }
     setSelectedSubtitleId(track.id);
-    localStorage.setItem('cinetrack_preferred_sub', track.id);
+    savePreference('cinetrack_preferred_sub', track.id);
     showToast(track.id === 'off' ? 'Subtitles Off' : `Subtitles: ${track.label}`);
     setIsAudioSubtitlesOpen(false);
   };
@@ -908,12 +909,12 @@ export const BrowserPlayerModal: React.FC = () => {
       const preferred = textTracksOnly[0];
       if (preferred) {
         setSelectedSubtitleId(preferred.id);
-        localStorage.setItem('cinetrack_preferred_sub', preferred.id);
+        savePreference('cinetrack_preferred_sub', preferred.id);
         showToast(`Subtitles: ${preferred.label}`);
       }
     } else {
       setSelectedSubtitleId('off');
-      localStorage.setItem('cinetrack_preferred_sub', 'off');
+      savePreference('cinetrack_preferred_sub', 'off');
       showToast('Subtitles Off');
     }
   }, [subtitleTracks, selectedSubtitleId, showToast]);
@@ -1899,7 +1900,7 @@ export const BrowserPlayerModal: React.FC = () => {
                         key={sz}
                         onClick={() => {
                           setSubSize(sz);
-                          localStorage.setItem('cinetrack_sub_size', sz);
+                          savePreference('cinetrack_sub_size', sz);
                         }}
                         className={`px-2.5 py-1 rounded capitalize font-bold transition ${
                           subSize === sz ? 'bg-white text-black' : 'text-neutral-400 hover:text-white'
@@ -1915,7 +1916,7 @@ export const BrowserPlayerModal: React.FC = () => {
                         key={col}
                         onClick={() => {
                           setSubColor(col);
-                          localStorage.setItem('cinetrack_sub_color', col);
+                          savePreference('cinetrack_sub_color', col);
                         }}
                         className={`px-2.5 py-1 rounded capitalize font-bold transition ${
                           subColor === col ? 'bg-white text-black' : 'text-neutral-400 hover:text-white'
@@ -1931,7 +1932,7 @@ export const BrowserPlayerModal: React.FC = () => {
                         key={bg}
                         onClick={() => {
                           setSubBg(bg);
-                          localStorage.setItem('cinetrack_sub_bg', bg);
+                          savePreference('cinetrack_sub_bg', bg);
                         }}
                         className={`px-2.5 py-1 rounded capitalize font-bold transition ${
                           subBg === bg ? 'bg-white text-black' : 'text-neutral-400 hover:text-white'

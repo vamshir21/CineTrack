@@ -35,6 +35,25 @@ from .sessions import Sessions
 from . import sharing
 
 
+# The embedded browser is private and its origin can change on every launch.
+# Only desktop preferences belong here, never cookies, credentials or profile data.
+UI_PREFERENCES = frozenset(
+    {
+        "cineTrailers",
+        "cineSpoilers",
+        "cineMotion",
+        "cineView",
+        "cineWidth",
+        "cinetrack_player_mode",
+        "cinetrack_preferred_audio",
+        "cinetrack_preferred_sub",
+        "cinetrack_sub_size",
+        "cinetrack_sub_color",
+        "cinetrack_sub_bg",
+    }
+)
+
+
 class Browser(QWebEngineView):
     def folder_drop(self, event):
         files = event.mimeData().urls()
@@ -308,6 +327,25 @@ class Window(QMainWindow):
         if data["action"] in ("sessions", "remote"):
             return self.sessions.command(data)
         action = data["action"]
+        if action == "uiPreferences":
+            return {
+                key: self.prefs.value("ui/" + key, type=str)
+                for key in UI_PREFERENCES
+                if self.prefs.contains("ui/" + key)
+            }
+        if action == "saveUiPreference":
+            key, value = data.get("key"), data.get("value")
+            if (
+                key not in UI_PREFERENCES
+                or not isinstance(value, str)
+                or len(value) > 256
+            ):
+                return False
+            self.prefs.setValue("ui/" + key, value)
+            self.prefs.sync()
+            if self.prefs.status() != QSettings.Status.NoError:
+                raise OSError("Could not save desktop preferences")
+            return True
         profile = int(data.get("profile", 0))
         if action in ("importPrefs", "exportPrefs"):
             return self.preferences_file(action == "importPrefs")
@@ -559,6 +597,7 @@ class Window(QMainWindow):
                 else:
                     self.showMinimized()
                 return
+        self.prefs.sync()
         self.sessions.timer.stop()
         self.sharing.close()
         self.watch.stop()

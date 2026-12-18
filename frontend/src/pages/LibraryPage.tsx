@@ -1,4 +1,4 @@
-import {desktop} from '../desktop/host'
+import {desktop, savePreference} from '../desktop/host'
 import {LibraryTools,type View} from '../desktop/LibraryTools'
 import {empty,matches,type Catalog} from '../desktop/catalog'
 import {useLocation} from 'react-router-dom'
@@ -251,7 +251,7 @@ export const LibraryPage: React.FC = () => {
       </div>
 
       {desktop && <LibraryTools {...{filters,items,query:searchQuery,tab:activeTab,total:filteredAndSortedItems.length,view,width,setFilters,setCatalog}}
-        setView={v=>{setView(v);localStorage.cineView=v}} setWidth={w=>{setWidth(w);localStorage.cineWidth=w}}
+        setView={v=>{setView(v);savePreference('cineView', v)}} setWidth={w=>{setWidth(w);savePreference('cineWidth', String(w))}}
         load={s=>{setFilters(s.filters);setSearchQuery(s.query);setActiveTab(s.tab)}}
         pick={()=>{if(filteredAndSortedItems.length)handleItemClick(filteredAndSortedItems[Math.floor(Math.random()*filteredAndSortedItems.length)])}} />}
       {/* Grid */}

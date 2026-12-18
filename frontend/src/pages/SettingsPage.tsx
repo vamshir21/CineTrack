@@ -1,4 +1,4 @@
-import { desktop, host } from '../desktop/host'
+import { desktop, host, savePreference } from '../desktop/host'
 import { SettingsIndex } from '../desktop/Server'
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -205,7 +205,7 @@ export const SettingsPage: React.FC = () => {
   const handleSavePlaybackSettings = async () => {
     setIsSavingPlayback(true);
     try {
-      localStorage.setItem('cinetrack_player_mode', playerMode);
+      savePreference('cinetrack_player_mode', playerMode);
       await settingsApi.updateSettingsBatch({
         auto_next_episode: autoNextEpisode,
         next_episode_countdown: nextEpisodeCountdown,
@@ -657,7 +657,7 @@ export const SettingsPage: React.FC = () => {
                 value={playerMode}
                 onChange={(e) => {
                   setPlayerMode(e.target.value);
-                  localStorage.setItem('cinetrack_player_mode', e.target.value);
+                  savePreference('cinetrack_player_mode', e.target.value);
                   setPlaybackSaved(true);
                   setTimeout(() => setPlaybackSaved(false), 3000);
                 }}
