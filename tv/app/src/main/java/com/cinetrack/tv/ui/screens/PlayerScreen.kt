@@ -68,6 +68,7 @@ import com.cinetrack.tv.ui.theme.CineColors
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
+import com.cinetrack.tv.ui.theme.TvImage
 import com.cinetrack.tv.ui.theme.TvActionButton
 import com.cinetrack.tv.ui.theme.TvPillChip
 import com.cinetrack.tv.ui.theme.formatTimeSeconds
@@ -409,6 +410,7 @@ fun PlayerScreen(
         }
     }
 
+    var advancing by remember { mutableStateOf(false) }
     val effectivePosNow = rememberUpdatedState(effectivePosMs)
     val totalDurationNow = rememberUpdatedState(totalDurationMs)
     val isTranscodingNow = rememberUpdatedState(usingTranscodeFallback)
@@ -429,9 +431,8 @@ fun PlayerScreen(
                     extractTracks(exoPlayer.currentTracks)
                 } else if (playbackState == Player.STATE_ENDED) {
                     syncProgressNow.value(true)
-                    if (prefs.autoPlayNextEpisode && nextEpisodeNow.value != null && !upNextDismissedNow.value && upNextCountdown == null) {
-                        if (instantNext) nextEpisodeNow.value?.let { switchEpisodeNow.value(it) }
-                        else upNextCountdown = 12
+                    if (prefs.autoPlayNextEpisode && !upNextDismissedNow.value && !advancing) {
+                        nextEpisodeNow.value?.let { advancing = true; switchEpisodeNow.value(it) }
                     }
                 }
             }
@@ -465,7 +466,7 @@ fun PlayerScreen(
             val posSec = effectivePosNow.value / 1000.0
             val durSec = totalDurationNow.value / 1000.0
             if (durSec > 0 && posSec > 0) {
-                val done = (posSec / durSec) >= 0.92
+                val done = advancing || (posSec / durSec) >= 0.92
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     api.reportProgress(mediaType, media.id, posSec, durSec, done)
                 }
@@ -485,19 +486,6 @@ fun PlayerScreen(
                 totalDurationMs = exoPlayer.duration
             }
 
-            if (
-                prefs.autoPlayNextEpisode && !instantNext &&
-                nextEpisodeNow.value != null &&
-                !upNextDismissedNow.value &&
-                totalDurationNow.value > 120_000L &&
-                effectivePosNow.value > 30_000L
-            ) {
-                val remMs = totalDurationNow.value - effectivePosNow.value
-                if (remMs <= 12_000L && upNextCountdown == null) {
-                    upNextCountdown = 12
-                }
-            }
-
             ticks++
             if (ticks % 8 == 0 && isPlayingNow.value) {
                 syncProgressNow.value(false)
@@ -506,19 +494,48 @@ fun PlayerScreen(
         }
     }
 
-    // Up Next Countdown tick
-    LaunchedEffect(upNextCountdown, showSettingsDialog, showTracksDialog, isPlaying) {
-        if (showSettingsDialog || showTracksDialog || (!isPlaying && exoPlayer.playbackState != Player.STATE_ENDED)) return@LaunchedEffect
-        val current = upNextCountdown ?: return@LaunchedEffect
-        if (current <= 0) {
-            nextEpisodeNow.value?.let { ep ->
-                syncProgressNow.value(true)
-                switchEpisodeNow.value(ep)
+    val cue = if (hasStarted && nextEpisode != null && playerError == null)
+        upNextCue(effectivePosMs, totalDurationMs, markers, prefs.autoPlayNextEpisode, instantNext, upNextDismissed)
+        else null
+    var remainingFraction by remember { mutableFloatStateOf(1f) }
+    var nextStill by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(nextEpisode) {
+        nextStill = nextEpisode?.let { api.preview("episode", it.id, 2) }
+    }
+    fun watchCredits() {
+        upNextDismissed = true
+        upNextCountdown = null
+    }
+    fun playNext() {
+        val episode = nextEpisode ?: return
+        if (advancing) return
+        advancing = true
+        syncProgressNow.value(true)
+        switchEpisodeNow.value(episode)
+    }
+    LaunchedEffect(cue) {
+        upNextCountdown = null
+        if (cue == null) return@LaunchedEffect
+        val window = minOf(12_000L, cue.end - cue.start)
+        var left = window
+        var previous = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val running = isPlaying && !isBuffering && !showSettingsDialog && !showTracksDialog
+            if (cue.fallback || !cue.timed) {
+                left = (cue.end - effectivePosMs).coerceAtLeast(0)
+            } else if (running) {
+                left -= now - previous
             }
-            return@LaunchedEffect
+            previous = now
+            remainingFraction = (left.toFloat() / (if (cue.timed) window else cue.end - cue.start)).coerceIn(0f, 1f)
+            upNextCountdown = ((left.coerceAtLeast(0) + 999) / 1000).toInt()
+            if (running && cue.timed && !cue.fallback && left <= 0 && !upNextDismissed) {
+                playNext()
+                return@LaunchedEffect
+            }
+            delay(100)
         }
-        delay(1000)
-        upNextCountdown = current - 1
     }
 
     LaunchedEffect(controlsVisible, isPlaying, showTracksDialog, showSettingsDialog, hudInteractionTick) {
@@ -590,7 +607,8 @@ fun PlayerScreen(
         }
     }
 
-    val marker = markers.firstOrNull { it != skipped && effectivePosMs in it.start until it.end &&
+    val marker = markers.firstOrNull { it != skipped && !(upNextDismissed && it.label == "credits") &&
+        effectivePosMs in it.start until it.end &&
         it.end <= totalDurationMs + 1000 && hasStarted && !isBuffering }
     fun skip(marker: PlaybackSegment) {
         skipped = marker
@@ -602,7 +620,8 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(marker, autoSkip, isPlaying) {
-        if (autoSkip && marker?.source == "chapter" && isPlaying) skip(marker)
+        if (autoSkip && marker?.source == "chapter" && isPlaying &&
+            (marker.label != "credits" || mediaType != "episode")) skip(marker)
     }
 
     fun changeMix(level: Boolean, output: String) {
@@ -690,6 +709,7 @@ fun PlayerScreen(
         when {
             showTracksDialog -> showTracksDialog = false
             showSettingsDialog -> showSettingsDialog = false
+            upNextCountdown != null -> watchCredits()
             else -> onExit()
         }
     }
@@ -715,7 +735,8 @@ fun PlayerScreen(
                     showTracksDialog || showSettingsDialog) return@onPreviewKeyEvent false
                 val code = key.keyCode
                 if (upNextCountdown != null && code in listOf(KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_NUMPAD_ENTER))
                     return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekDelta(-10_000L, key.repeatCount > 0)
@@ -923,52 +944,35 @@ fun PlayerScreen(
             }
         }
 
-        // ── UP NEXT END-CREDITS COUNTDOWN CARD ───────────────────────────────
-        if (upNextCountdown != null && nextEpisode != null && !showTracksDialog && !showSettingsDialog && playerError == null) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 36.dp, bottom = 104.dp)
-                    .width(350.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xF0181818),
-                border = BorderStroke(1.5.dp, Color(0xFF404040))
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (cue != null && upNextCountdown != null && !showTracksDialog && !showSettingsDialog) {
+            nextEpisode?.let { ep ->
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(28.dp).width(360.dp),
+                    shape = RoundedCornerShape(16.dp), color = Color(0xF5101116),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = .2f))
                 ) {
-                    Text(
-                        text = "UP NEXT IN ${upNextCountdown}s",
-                        color = CineColors.NetflixRed,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = "S${nextEpisode!!.seasonNumber ?: 1} E${nextEpisode!!.episodeNumber ?: 1}: ${nextEpisode!!.title}",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TvActionButton(
-                            text = "Play Now",
-                            primary = true,
-                            onClick = {
-                                syncProgress(completed = true)
-                                onSwitchEpisode(nextEpisode!!)
-                            },
-                            modifier = Modifier.focusRequester(upNextPlayFocus)
-                        )
-                        TvActionButton(
-                            text = "Dismiss",
-                            onClick = {
-                                upNextCountdown = null
-                                upNextDismissed = true
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val art = Modifier.size(108.dp, 62.dp).clip(RoundedCornerShape(8.dp))
+                            val still = nextStill
+                            if (still != null) Image(still.asImageBitmap(), null, art)
+                            else TvImage(api.resolveImageUrl(ep.displayCardImage), null, art, 240, 135)
+                            Column(Modifier.weight(1f)) {
+                                Text(if (cue.timed) "UP NEXT IN ${upNextCountdown}s" else "UP NEXT",
+                                    color = Color(0xFFFF5872), fontWeight = FontWeight.Black, fontSize = 12.sp)
+                                Text(ep.seriesTitle ?: media.seriesTitle.orEmpty(), color = Color.White,
+                                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("S${ep.seasonNumber} E${ep.episodeNumber}  ·  ${ep.title}",
+                                    color = Color.LightGray, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                        )
+                        }
+                        LinearProgressIndicator(progress = { remainingFraction },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                            color = CineColors.NetflixRed, trackColor = Color.White.copy(alpha = .2f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            TvActionButton("Play Now", { playNext() }, Modifier.focusRequester(upNextPlayFocus), primary = true)
+                            TvActionButton("Watch Credits", { watchCredits() })
+                        }
                     }
                 }
             }
@@ -1217,7 +1221,7 @@ fun PlayerScreen(
                                 TvPillChip("Next episode without countdown", instantNext, {
                                     instantNext = !instantNext
                                     prefs.instantNext = instantNext
-                                    if (instantNext) upNextCountdown = null
+                                    upNextCountdown = null
                                 })
                             }
                             Text("PLAYBACK SPEED", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
