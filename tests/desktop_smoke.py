@@ -598,11 +598,15 @@ def test():
     QTest.keyClick(c, Qt.Key.Key_Space)
     QTest.qWait(600)
     assert c.toggle.text() == "Resume"
+    click("Full screen")
+    until(w.isFullScreen)
     t = time.monotonic()
     QTest.keyClick(c, Qt.Key.Key_Escape)
     print("stop seconds", time.monotonic() - t)
     QTest.qWait(800)
     assert w.stack.currentWidget() == w.web
+    assert not w.isFullScreen()
+    assert not (w.windowFlags() & Qt.WindowType.FramelessWindowHint)
     with SessionLocal() as db:
         print("progress", db.query(WatchHistory).one().position_seconds)
     w.inspection.start()
@@ -614,7 +618,19 @@ def test():
     QTest.qWait(2100)
     print("resume", c.position)
     assert c.position > 10000
-    QTest.keyClick(c, Qt.Key.Key_Escape)
+    w.showMaximized()
+    until(w.isMaximized)
+    click("Full screen")
+    until(w.isFullScreen)
+    click("←  Back")
+    until(
+        lambda: (
+            w.stack.currentWidget() == w.web
+            and w.isMaximized()
+            and not w.isFullScreen()
+        )
+    )
+    w.showNormal()
     QTest.qWait(500)
 
     def press(label):
@@ -789,8 +805,11 @@ title=End Credits
     QTest.keyClick(c, Qt.Key.Key_Return)
     assert card.dismissed and not card.isVisible()
     click("Resume")
+    click("Full screen")
+    until(w.isFullScreen)
     c.seek(c.duration - 1500)
     until(lambda: c.player is None)
+    assert not w.isFullScreen()
     print("Watch Credits cancels autoplay")
 
     def play_first():

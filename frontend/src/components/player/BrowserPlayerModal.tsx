@@ -1,4 +1,4 @@
-import { savePreference } from '../../desktop/host';
+import { host, savePreference } from '../../desktop/host';
 import { usePlaybackLink } from '../../desktop/usePlaybackLink';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -635,6 +635,7 @@ export const BrowserPlayerModal: React.FC = () => {
   const handleClose = useCallback(() => {
     syncProgress();
     closePlayer();
+    host('exitFullscreen');
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
@@ -649,6 +650,7 @@ export const BrowserPlayerModal: React.FC = () => {
     if (!activeMedia?.filePath) return;
     const { activeProfile } = useProfileStore.getState();
     closePlayer();
+    host('exitFullscreen');
     setPlayerOpen(true);
     await playbackApi.play({
       file_path: activeMedia.filePath,

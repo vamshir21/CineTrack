@@ -106,7 +106,7 @@ def launch_desktop_gui():
         if not window.tray.isVisible():
             window.showMinimized()
     elif "--fullscreen" in sys.argv:
-        window.showFullScreen()
+        window.enter_fullscreen()
     else:
         window.show()
     try:

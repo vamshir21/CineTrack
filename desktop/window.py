@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import QSettings, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QSettings, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -144,11 +144,16 @@ class Window(QMainWindow):
         self.origin = f"http://127.0.0.1:{port}"
         self.started = time.monotonic()
         self.prefs = QSettings("CineTrack", "Desktop")
+        self.restore_until = 0.0
         self.setWindowTitle("CineTrack")
         self.resize(1360, 850)
         self.setMinimumSize(960, 600)
         if self.prefs.contains("geometry"):
             self.restoreGeometry(self.prefs.value("geometry"))
+            # Older builds could save a fullscreen player as the startup window.
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowFullScreen)
+        self.windowed_geometry = None
+        self.was_maximized = False
         self.setStyleSheet("QMainWindow {background:#090a0e}")
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
@@ -178,6 +183,7 @@ class Window(QMainWindow):
         self.stack.addWidget(self.cinema)
         QShortcut(QKeySequence("Ctrl+R"), self).activated.connect(self.web.reload)
         QShortcut(QKeySequence("F11"), self).activated.connect(self.fullscreen)
+        QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.quit_server)
         self.warning.connect(lambda msg: self.statusBar().showMessage(msg, 6000))
         self.refreshed.connect(self.changed)
         self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
@@ -487,6 +493,8 @@ class Window(QMainWindow):
             folder = DB_PATH.parent / "backups"
             folder.mkdir(exist_ok=True, mode=0o700)
             return QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        elif action == "exitFullscreen":
+            self.exit_fullscreen()
         elif action == "fullscreen":
             self.fullscreen()
         else:
@@ -505,10 +513,53 @@ class Window(QMainWindow):
 
     def web_fullscreen(self, request):
         request.accept()
-        self.showFullScreen() if request.toggleOn() else self.showNormal()
+        if request.toggleOn():
+            self.enter_fullscreen()
+        else:
+            self.exit_fullscreen()
+
+    def enter_fullscreen(self):
+        self.restore_until = 0.0
+        if self.isFullScreen():
+            return
+        if self.cinema.pip:
+            self.cinema.mini()
+            if self.isFullScreen():
+                return
+        self.windowed_geometry = self.saveGeometry()
+        self.was_maximized = self.isMaximized()
+        self.showFullScreen()
+
+    def exit_fullscreen(self):
+        if self.windowed_geometry is None and not self.isFullScreen():
+            return
+        self.windowed_geometry = None
+        self.restore_until = time.monotonic() + 2
+        self.restore_window()
+
+    def restore_window(self):
+        if time.monotonic() < self.restore_until and self.isFullScreen():
+            if self.was_maximized:
+                self.showMaximized()
+            else:
+                self.showNormal()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # Wayland can acknowledge the earlier fullscreen request after Escape.
+        # Defer until Qt has finished applying the compositor's state.
+        if (
+            event.type() == QEvent.Type.WindowStateChange
+            and self.isFullScreen()
+            and time.monotonic() < self.restore_until
+        ):
+            QTimer.singleShot(0, self.restore_window)
 
     def fullscreen(self):
-        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        if self.isFullScreen():
+            self.exit_fullscreen()
+        else:
+            self.enter_fullscreen()
 
     def reopen(self):
         self.show()
@@ -567,7 +618,9 @@ class Window(QMainWindow):
 
     def closeEvent(self, event):
         self.prefs.setValue(
-            "geometry", self.cinema.original if self.cinema.pip else self.saveGeometry()
+            "geometry",
+            self.windowed_geometry
+            or (self.cinema.original if self.cinema.pip else self.saveGeometry()),
         )
         if not self.exiting and self.sharing.address:
             background = self.prefs.value("background", False, type=bool)

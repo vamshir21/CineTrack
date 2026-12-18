@@ -1165,6 +1165,7 @@ class Cinema(QWidget):
     def finish(self):
         self.stop()
         self.sleep.stop()
+        self.shell.exit_fullscreen()
         self.shell.stack.setCurrentWidget(self.shell.web)
         self.shell.web.setFocus()
         self.worker.submit(self.shell.refreshed.emit)

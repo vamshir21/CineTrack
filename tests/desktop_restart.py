@@ -9,6 +9,7 @@ from pathlib import Path
 
 def launch(stage):
     from app import find_available_port, run_backend
+    from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication
     from PyQt6.QtTest import QTest
     from desktop.window import Window
@@ -90,9 +91,25 @@ def launch(stage):
         assert js("document.documentElement.classList.contains('quiet')")
         assert js(select + ".value") == "web"
         assert window.prefs.value("hardware", True, type=bool) is False
+        assert not window.isFullScreen()
+        if stage == "save":
+            window.fullscreen()
+            wait_for(window.isFullScreen)
+        else:
+            window.showMaximized()
+            wait_for(window.isMaximized)
+            window.fullscreen()
+            wait_for(window.isFullScreen)
+            window.cinema.finish()
+            wait_for(lambda: window.isMaximized() and not window.isFullScreen())
+            QTest.qWait(800)
+            assert window.isMaximized() and not window.isFullScreen()
+            QTest.keyClick(window, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)
+            wait_for(lambda: not window.isVisible())
     finally:
-        window.exiting = True
-        window.close()
+        if not window.exiting:
+            window.exiting = True
+            window.close()
         window.power.cleanup()
 
 
