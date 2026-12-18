@@ -1,4 +1,6 @@
+import { useSharing } from '../../desktop/Sharing';
 import React, { useState, useEffect, useRef } from 'react';
+import { desktop } from '../../desktop/host';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -9,6 +11,7 @@ import {
   Sun,
   Moon,
   Smartphone,
+  Server,
   ChevronDown,
   Shield,
   Users,
@@ -24,6 +27,7 @@ interface NavbarProps {
 }
 
 export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }: NavbarProps = {}) {
+  const { data: sharing } = useSharing();
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -90,13 +94,13 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
       {/* Logo */}
       <NavLink to="/" className="mr-3 sm:mr-6 md:mr-8 flex-shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <Film className="text-netflix w-5 h-5 sm:w-6 sm:h-6" />
-          <span className="text-netflix font-black text-lg sm:text-xl tracking-widest">CINETRACK</span>
+          {desktop ? <svg width="33" height="33" viewBox="0 0 40 40" aria-label="CineTrack"><path d="M34 10a16 16 0 1 0 0 20" stroke="#ef1239" strokeWidth="7" fill="none"/><path d="M16 11v18l15-9z" fill="currentColor"/></svg> : <Film className="text-netflix w-5 h-5 sm:w-6 sm:h-6" />}
+          <span className={desktop ? "cine-brand font-black text-xl tracking-tight" : "text-netflix font-black text-lg sm:text-xl tracking-widest"}>CINETRACK</span>
         </div>
       </NavLink>
 
       {/* Nav links */}
-      <div className="hidden md:flex items-center gap-6 flex-1">
+      <div className="cine-nav hidden md:flex items-center gap-6 flex-1">
         <NavLink to="/" end className={navLinkClass}>
           Home
         </NavLink>
@@ -106,6 +110,7 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
         <NavLink to="/movies" className={navLinkClass}>
           Movies
         </NavLink>
+        {desktop && <NavLink to="/cinema" className={navLinkClass}>My Cinema</NavLink>}
         <NavLink to="/upcoming" className={navLinkClass}>
           Upcoming
         </NavLink>
@@ -113,7 +118,7 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
           My Library
         </NavLink>
         <NavLink to="/watchlist" className={navLinkClass}>
-          Watchlist
+          {desktop ? 'My List' : 'Watchlist'}
         </NavLink>
       </div>
 
@@ -121,20 +126,23 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
 
       {/* Right side actions */}
       <div className="flex items-center gap-2 sm:gap-3 md:gap-4">
+
         {/* Stream on Phone & TV LAN Button */}
         {onOpenLanModal && (
           <button
             onClick={onOpenLanModal}
             className="flex items-center gap-1.5 bg-neutral-900/90 hover:bg-neutral-800 text-neutral-200 hover:text-white border border-neutral-700/80 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all shadow-sm active:scale-95"
-            title="Stream on Phone & TV over LAN"
+            title={desktop ? (sharing?.enabled ? 'Sharing on · Phone & TV' : 'Laptop only · Phone & TV') : 'Stream on Phone & TV over LAN'}
           >
             <Smartphone className="w-3.5 h-3.5 text-netflix" />
             <span className="hidden sm:inline">Phone & TV</span>
+            {desktop && sharing?.enabled && <span aria-label="Sharing on" className="h-2 w-2 rounded-full bg-emerald-400" />}
           </button>
         )}
 
         {/* Play Something button */}
-        {onOpenPlaySomething && (
+        {desktop && <NavLink to="/server" title="Home server" aria-label="Home server" className="p-1 flex items-center gap-1.5"><Server size={19}/><span className="hidden 2xl:inline text-xs font-semibold">Server</span></NavLink>}
+        {!desktop && onOpenPlaySomething && (
           <button
             onClick={onOpenPlaySomething}
             className="hidden sm:flex items-center gap-1.5 bg-[#222]/90 hover:bg-neutral-800 text-neutral-200 hover:text-white border border-neutral-700 px-3 py-1.5 rounded-full text-xs font-bold transition-all shadow-sm active:scale-95"
@@ -165,8 +173,9 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
           </form>
         ) : (
           <button
-            onClick={() => setSearchOpen(true)}
+            onClick={() => desktop ? window.dispatchEvent(new Event('cine-menu')) : setSearchOpen(true)}
             className="text-white hover:text-white/80 transition-colors p-1"
+            title={desktop?'Search and commands (Ctrl+K)':'Search'}
             aria-label="Search"
           >
             <Search className="w-5 h-5" />
@@ -197,7 +206,7 @@ export function Navbar({ onOpenPlaySomething, onOpenShortcuts, onOpenLanModal }:
         </NavLink>
 
         {/* Shortcuts */}
-        {onOpenShortcuts && (
+        {!desktop && onOpenShortcuts && (
           <button
             onClick={onOpenShortcuts}
             className="hidden sm:inline-block text-neutral-400 hover:text-white transition-colors p-1"

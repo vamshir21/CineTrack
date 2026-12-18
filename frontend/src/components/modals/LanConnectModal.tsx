@@ -1,3 +1,5 @@
+import { desktop } from '../../desktop/host';
+import { SharingDialog } from '../../desktop/Sharing';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Smartphone, Copy, Check, Tv, Wifi, Sparkles } from 'lucide-react';
@@ -10,7 +12,12 @@ interface LanConnectModalProps {
   onClose: () => void;
 }
 
-export const LanConnectModal: React.FC<LanConnectModalProps> = ({ isOpen, onClose }) => {
+export const LanConnectModal: React.FC<LanConnectModalProps> = (props) => {
+  if (desktop) return props.isOpen ? <SharingDialog onClose={props.onClose} /> : null;
+  return <BrowserLanConnectModal {...props} />;
+};
+
+const BrowserLanConnectModal: React.FC<LanConnectModalProps> = ({ isOpen, onClose }) => {
   const [copiedMdns, setCopiedMdns] = useState(false);
   const [copiedIp, setCopiedIp] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');

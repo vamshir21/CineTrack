@@ -1,3 +1,5 @@
+import { desktop, host } from '../desktop/host'
+import { SettingsIndex } from '../desktop/Server'
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { settingsApi } from '../api/settings';
@@ -33,6 +35,15 @@ export const SettingsPage: React.FC = () => {
   const { activeProfile, setProfileSelectorOpen } = useProfileStore();
   const [isLanModalOpen, setIsLanModalOpen] = useState(false);
   const [newFolderPath, setNewFolderPath] = useState('');
+  useEffect(()=>{
+    if(!desktop || !activeProfile?.is_admin)return
+    function drop(e:Event){
+      setNewFolderPath((e as CustomEvent<string>).detail)
+      document.getElementById('folders')?.scrollIntoView()
+    }
+    window.addEventListener('cine-folder',drop)
+    return ()=>window.removeEventListener('cine-folder',drop)
+  },[activeProfile])
   const [newFolderName, setNewFolderName] = useState('');
   const [folderError, setFolderError] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -284,6 +295,7 @@ export const SettingsPage: React.FC = () => {
           )}
         </div>
 
+        {desktop && <SettingsIndex admin={!!activeProfile?.is_admin} />}
         {/* Local Network (LAN) & Multi-Profile Section */}
         <div className="bg-[#1c1c1c] border border-neutral-800 rounded-xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -292,7 +304,7 @@ export const SettingsPage: React.FC = () => {
                 <Smartphone className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-bold">Local Network (LAN) & Profiles</h2>
+                <h2 className="text-lg font-bold" id={desktop ? 'network' : undefined}>Local Network (LAN) & Profiles</h2>
                 <p className="text-xs text-neutral-400">Stream on mobile phones, smart TVs, and tablets connected to your Wi-Fi</p>
               </div>
             </div>
@@ -366,7 +378,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Folder className="w-5 h-5 text-netflix" />
-              <h2 className="text-lg font-bold">Media Folders</h2>
+              <h2 className="text-lg font-bold" id={desktop ? 'folders' : undefined}>Media Folders</h2>
             </div>
             {/* Scan button */}
             <div className="flex items-center gap-3">
@@ -406,8 +418,9 @@ export const SettingsPage: React.FC = () => {
 
           {/* Add Folder Form */}
           <div className="space-y-2">
-            <label className="text-xs text-neutral-400 font-semibold">Register New Folder Path</label>
+            <label className="text-xs text-neutral-400 font-semibold">{desktop?'Choose a folder, drop it here or enter a path':'Register New Folder Path'}</label>
             <div className="flex flex-col sm:flex-row items-center gap-2">
+              {desktop && <button className="action" onClick={()=>{const dir=host<string>('folder');if(dir)setNewFolderPath(dir)}}>Browse…</button>}
               <input
                 type="text"
                 value={newFolderPath}
@@ -470,7 +483,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center gap-3">
             <Key className="w-5 h-5 text-netflix" />
             <div>
-              <h2 className="text-lg font-bold">The Movie Database (TMDB) Integration</h2>
+              <h2 className="text-lg font-bold" id={desktop ? 'metadata' : undefined}>The Movie Database (TMDB) Integration</h2>
               <p className="text-xs text-neutral-400">Used for metadata matching, posters, backdrops, and episode stills</p>
             </div>
           </div>
@@ -540,7 +553,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <Volume2 className="w-5 h-5 text-netflix" />
               <div>
-                <h2 className="text-lg font-bold">Playback & Episode Automation</h2>
+                <h2 className="text-lg font-bold" id={desktop ? 'playback' : undefined}>Playback & Episode Automation</h2>
                 <p className="text-xs text-neutral-400">Configure auto-play, countdown timer, buffers, and volume</p>
               </div>
             </div>
@@ -638,7 +651,7 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-neutral-400">
-                Auto mode launches native VLC on local Ubuntu desktop (localhost) and the HTML5 web player on phones, tablets & TVs. In-Browser mode works on PC too, automatically transcoding HEVC/MKV/desktop WebView streams.
+                {desktop?'Auto plays inside CineTrack with libVLC on X11 or XWayland, with a browser player on other displays. Choose external VLC to use its separate window.':'Auto uses local VLC on Ubuntu and the browser player over LAN.'}
               </p>
               <select
                 value={playerMode}
@@ -650,7 +663,7 @@ export const SettingsPage: React.FC = () => {
                 }}
                 className="w-full bg-[#181818] border border-neutral-700 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-netflix mt-1 cursor-pointer"
               >
-                <option value="auto">Auto (Native VLC on Desktop, Web Player on Phones & LAN)</option>
+                <option value="auto">{desktop?'Auto · Integrated player':'Auto (Native VLC on Desktop, Web Player on Phones & LAN)'}</option>
                 <option value="vlc">Native VLC Player (Always launch VLC application)</option>
                 <option value="web">In-Browser Web Player (Always stream inside browser)</option>
               </select>
@@ -740,7 +753,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <Film className="w-5 h-5 text-netflix" />
               <div>
-                <h2 className="text-lg font-bold">Netflix Hover Card & UI Behavior</h2>
+                <h2 className="text-lg font-bold" id={desktop ? 'appearance' : undefined}>{desktop?'Appearance & motion':'Netflix Hover Card & UI Behavior'}</h2>
                 <p className="text-xs text-neutral-400">Configure thumbnail preview expansion and card sizing</p>
               </div>
             </div>
@@ -905,7 +918,7 @@ export const SettingsPage: React.FC = () => {
         <div className="bg-[#1c1c1c] border border-neutral-800 rounded-xl p-6 space-y-3">
           <div className="flex items-center gap-3">
             <HardDrive className="w-5 h-5 text-neutral-400" />
-            <h2 className="text-lg font-bold">Data & Storage</h2>
+            <h2 className="text-lg font-bold" id={desktop ? 'storage' : undefined}>Data & Storage</h2>
           </div>
           <p className="text-xs text-neutral-400">
             Database: <span className="font-mono text-neutral-200">~/.cinetrack/cinetrack.db</span>

@@ -1,3 +1,6 @@
+import { desktop } from './desktop/host'
+import { MyCinema } from './desktop/MyCinema'
+import { Server } from './desktop/Server'
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './components/layout/Layout';
@@ -33,6 +36,8 @@ export function App() {
             <Route path="/library" element={<LibraryPage />} />
             <Route path="/watchlist" element={<WatchlistPage />} />
             <Route path="/search" element={<SearchPage />} />
+            {desktop && <Route path="/cinema" element={<MyCinema />} />}
+            {desktop && <Route path="/server" element={<Server />} />}
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
         </Routes>
