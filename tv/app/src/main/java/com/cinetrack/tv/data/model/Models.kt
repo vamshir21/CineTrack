@@ -147,7 +147,12 @@ data class StreamTrackItem(
     val default: Boolean = false
 )
 
+data class PlaybackSegment(val start: Long, val end: Long, val label: String, val source: String)
+data class PlaybackSegments(val segments: List<PlaybackSegment> = emptyList(), val pending: Boolean = false)
+data class StreamInfo(@SerializedName("duration_seconds") val durationSeconds: Double = 0.0)
+
 data class StreamTracksResponse(
+    @SerializedName("media_info") val info: StreamInfo? = null,
     @SerializedName("audio_tracks") val audioTracks: List<StreamTrackItem> = emptyList(),
     @SerializedName("subtitle_tracks") val subtitleTracks: List<StreamTrackItem> = emptyList()
 )

@@ -61,14 +61,19 @@ class CineTrackApi {
         mediaId: Int,
         startSec: Double = 0.0,
         quality: String = "auto",
-        audioTrack: Int = 0
+        audioTrack: Int = 0,
+        normalize: Boolean = false,
+        output: String = "Auto"
     ): String {
-        return getStreamUrl(mediaType, mediaId, quality, audioTrack, startSec)
+        val type = if (mediaType == "episode") "episode" else "movie"
+        // A fallback at time zero must actually request MP4, even with original quality.
+        return "$baseUrl/api/stream/$type/$mediaId?format=mp4&audio=$audioTrack" +
+            "&start=${startSec.coerceAtLeast(0.0)}&quality=$quality&normalize=$normalize&surround=${output == "5.1"}"
     }
 
     fun getSubtitleVttUrl(mediaType: String, mediaId: Int, trackId: String, offsetSec: Double = 0.0): String {
         val type = if (mediaType == "episode") "episode" else "movie"
-        val offset = if (offsetSec > 0.5) "&offset=${offsetSec.toInt().coerceAtLeast(0)}" else ""
+        val offset = if (offsetSec > 0.5) "&offset=$offsetSec" else ""
         return "$baseUrl/api/stream/subtitles/$type/$mediaId?track=$trackId$offset"
     }
 
@@ -77,11 +82,31 @@ class CineTrackApi {
         return "$baseUrl/api/stream/thumbnail/$type/$mediaId?t=${seconds.coerceAtLeast(0L)}"
     }
 
+    suspend fun getSegments(type: String, id: Int): PlaybackSegments =
+        gson.fromJson(getJson("/api/stream/segments/$type/$id"), PlaybackSegments::class.java)
+
+    suspend fun previousEpisode(item: MediaItem): MediaItem? {
+        val series = item.seriesId ?: return null
+        val season = item.seasonNumber ?: return null
+        val number = item.episodeNumber ?: return null
+        getSeasonEpisodes(series, season).filter { (it.episodeNumber ?: Int.MAX_VALUE) < number }
+            .maxByOrNull { it.episodeNumber ?: 0 }?.let { return it }
+        val previous = getSeriesDetail(series).seasons.filter { it.seasonNumber < season }
+            .maxByOrNull { it.seasonNumber } ?: return null
+        return getSeasonEpisodes(series, previous.seasonNumber).maxByOrNull { it.episodeNumber ?: 0 }
+    }
+
+    private val trackCache by lazy { android.util.LruCache<String, Pair<Long, StreamTracksResponse>>(4) }
+
     suspend fun getStreamTracks(mediaType: String, mediaId: Int): StreamTracksResponse {
+        val key = "$baseUrl/$mediaType/$mediaId"
+        val now = android.os.SystemClock.elapsedRealtime()
+        trackCache.get(key)?.let { if (now - it.first < 300_000) return it.second }
         val type = if (mediaType == "episode") "episode" else "movie"
         return runCatching {
             val json = getJson("/api/stream/tracks/$type/$mediaId")
-            gson.fromJson(json, StreamTracksResponse::class.java) ?: StreamTracksResponse()
+            (gson.fromJson(json, StreamTracksResponse::class.java) ?: StreamTracksResponse())
+                .also { trackCache.put(key, now to it) }
         }.getOrDefault(StreamTracksResponse())
     }
 

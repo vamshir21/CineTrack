@@ -40,6 +40,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.cinetrack.tv.data.CineTrackApi
 import com.cinetrack.tv.data.PrefsStore
+import com.cinetrack.tv.data.model.PlaybackSegment
 import com.cinetrack.tv.data.model.MediaItem as CineMediaItem
 import com.cinetrack.tv.ui.theme.CineColors
 import com.cinetrack.tv.ui.theme.TvImage
@@ -98,11 +100,14 @@ fun PlayerScreen(
     val startPositionSec = media.progress?.takeUnless { it.completed }?.position ?: 0.0
 
     var quality by remember(media.id, mediaType) { mutableStateOf(prefs.streamQuality) }
+    var normalize by remember { mutableStateOf(prefs.normalize) }
+    var audioOutput by remember { mutableStateOf(prefs.audioOutput) }
+    val needsMix = normalize || audioOutput != "Auto"
     var usingTranscodeFallback by remember(media.id, mediaType) {
-        mutableStateOf(prefs.streamQuality !in setOf("auto", "original"))
+        mutableStateOf(needsMix || prefs.streamQuality !in setOf("auto", "original"))
     }
     var transcodeOffsetSec by remember(media.id, mediaType) {
-        mutableDoubleStateOf(if (prefs.streamQuality !in setOf("auto", "original")) startPositionSec else 0.0)
+        mutableDoubleStateOf(if (needsMix || prefs.streamQuality !in setOf("auto", "original")) startPositionSec else 0.0)
     }
     var selectedAudioBackendId by remember(media.id, mediaType) {
         mutableIntStateOf(prefs.preferredAudioTrack.toIntOrNull() ?: 0)
@@ -148,6 +153,18 @@ fun PlayerScreen(
     var subTextSizeSp by remember { mutableFloatStateOf(prefs.subtitleSize) }
     var subBlackBox by remember { mutableStateOf(prefs.subtitleBox) }
 
+    var captionColour by remember { mutableIntStateOf(prefs.subtitleColour) }
+    var raised by remember { mutableStateOf(prefs.raisedSubtitles) }
+    val colours = listOf(Color.White, Color(0xFFFFDF64), Color(0xFFFFEAD1))
+    var previousEpisode by remember { mutableStateOf<CineMediaItem?>(null) }
+    var markers by remember { mutableStateOf(emptyList<PlaybackSegment>()) }
+    var skipped by remember { mutableStateOf<PlaybackSegment?>(null) }
+    var instantNext by remember { mutableStateOf(prefs.instantNext) }
+    var autoSkip by remember { mutableStateOf(prefs.skipChapters) }
+    var diagnostics by remember { mutableStateOf(false) }
+    var stalls by remember { mutableIntStateOf(0) }
+    var bufferMs by remember { mutableLongStateOf(0L) }
+    var hasStarted by remember { mutableStateOf(false) }
     var seekPreviewSec by remember { mutableLongStateOf(0L) }
     var seekBadgeText by remember { mutableStateOf<String?>(null) }
 
@@ -161,9 +178,9 @@ fun PlayerScreen(
     val dialogFirstFocus = remember { FocusRequester() }
     val upNextPlayFocus = remember { FocusRequester() }
 
-    val activeUrl = remember(usingTranscodeFallback, transcodeOffsetSec, directUrl, quality, selectedAudioBackendId) {
+    val activeUrl = remember(usingTranscodeFallback, transcodeOffsetSec, directUrl, quality, selectedAudioBackendId, normalize, audioOutput) {
         if (usingTranscodeFallback) {
-            api.getTranscodeStreamUrl(mediaType, media.id, transcodeOffsetSec, quality, selectedAudioBackendId)
+            api.getTranscodeStreamUrl(mediaType, media.id, transcodeOffsetSec, quality, selectedAudioBackendId, normalize, audioOutput)
         } else {
             directUrl
         }
@@ -179,6 +196,7 @@ fun PlayerScreen(
     LaunchedEffect(media.id, mediaType) {
         isPreparingTracks = true
         val tracksResp = api.getStreamTracks(mediaType, media.id)
+        tracksResp.info?.durationSeconds?.takeIf { it > 0 }?.let { totalDurationMs = (it * 1000).toLong() }
         streamAudioTracks = tracksResp.audioTracks
         streamSubtitleTracks = tracksResp.subtitleTracks
         val savedAudioId = prefs.preferredAudioTrack
@@ -204,6 +222,21 @@ fun PlayerScreen(
         }
         vttSubtitleConfigs = configs
         isPreparingTracks = false
+    }
+
+    LaunchedEffect(mediaType, media.id) {
+        repeat(32) {
+            val result = runCatching { api.getSegments(mediaType, media.id) }.getOrNull() ?: return@LaunchedEffect
+            markers = result.segments
+            if (!result.pending) return@LaunchedEffect
+            delay(2500)
+        }
+    }
+    LaunchedEffect(mediaType, media.id) {
+        if (mediaType == "episode") previousEpisode = runCatching { api.previousEpisode(media) }.getOrNull()
+    }
+    LaunchedEffect(nextEpisode, previousEpisode) {
+        for (ep in listOfNotNull(nextEpisode, previousEpisode)) api.getStreamTracks("episode", ep.id)
     }
 
     // Fetch Next Episode if watching a series episode
@@ -247,9 +280,10 @@ fun PlayerScreen(
             itemBuilder.setSubtitleConfigurations(configs)
         }
         val shouldPlay = exoPlayer.mediaItemCount == 0 || exoPlayer.playWhenReady
+        val initialLoad = exoPlayer.mediaItemCount == 0
         exoPlayer.setMediaItem(itemBuilder.build())
         if (!usingTranscodeFallback) {
-            val resumeAt = transcodeOffsetSec.takeIf { it > 0.5 } ?: startPositionSec
+            val resumeAt = if (initialLoad) startPositionSec else transcodeOffsetSec
             if (resumeAt > 0.5) exoPlayer.seekTo((resumeAt * 1000.0).toLong())
         }
         exoPlayer.prepare()
@@ -356,6 +390,8 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (hasStarted && !isBuffering && playbackState == Player.STATE_BUFFERING) stalls++
+                if (playbackState == Player.STATE_READY) hasStarted = true
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     if (!isTranscodingNow.value && exoPlayer.duration > 0) totalDurationMs = exoPlayer.duration
@@ -363,7 +399,8 @@ fun PlayerScreen(
                 } else if (playbackState == Player.STATE_ENDED) {
                     syncProgressNow.value(true)
                     if (prefs.autoPlayNextEpisode && nextEpisodeNow.value != null && !upNextDismissedNow.value && upNextCountdown == null) {
-                        upNextCountdown = 12
+                        if (instantNext) nextEpisodeNow.value?.let { switchEpisodeNow.value(it) }
+                        else upNextCountdown = 12
                     }
                 }
             }
@@ -411,13 +448,14 @@ fun PlayerScreen(
     LaunchedEffect(exoPlayer) {
         var ticks = 0
         while (true) {
+            bufferMs = exoPlayer.totalBufferedDuration.coerceAtLeast(0L)
             rawPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             if (!isTranscodingNow.value && exoPlayer.duration > 0) {
                 totalDurationMs = exoPlayer.duration
             }
 
             if (
-                prefs.autoPlayNextEpisode &&
+                prefs.autoPlayNextEpisode && !instantNext &&
                 nextEpisodeNow.value != null &&
                 !upNextDismissedNow.value &&
                 totalDurationNow.value > 120_000L &&
@@ -473,7 +511,7 @@ fun PlayerScreen(
 
     LaunchedEffect(seekBadgeText, hudInteractionTick) {
         if (seekBadgeText != null) {
-            delay(1000)
+            delay(1900)
             seekBadgeText = null
         }
     }
@@ -504,6 +542,35 @@ fun PlayerScreen(
                    else exoPlayer.currentPosition.coerceAtLeast(0L)
         seekPreviewSec = (base + deltaMs).coerceIn(0L, totalDurationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) / 1000
         seekToMs(base + deltaMs)
+    }
+
+    val marker = markers.firstOrNull { it != skipped && effectivePosMs in it.start until it.end &&
+        it.end <= totalDurationMs + 1000 && hasStarted && !isBuffering }
+    fun skip(marker: PlaybackSegment) {
+        skipped = marker
+        if (marker.label == "credits" && marker.end >= totalDurationMs - 500 && nextEpisode != null) {
+            syncProgress(true)
+            onSwitchEpisode(nextEpisode!!)
+        } else {
+            seekToMs(marker.end.coerceAtMost((totalDurationMs - 250).coerceAtLeast(0)))
+        }
+    }
+    LaunchedEffect(marker, autoSkip, isPlaying) {
+        if (autoSkip && marker?.source == "chapter" && isPlaying) skip(marker)
+    }
+
+    fun changeMix(level: Boolean, output: String) {
+        if (level == normalize && output == audioOutput) return
+        val transcode = level || output != "Auto" || quality !in setOf("auto", "original")
+        transcodeOffsetSec = effectivePosMs / 1000.0
+        rawPosMs = 0L
+        normalize = level
+        audioOutput = output
+        prefs.normalize = level
+        prefs.audioOutput = output
+        usingTranscodeFallback = transcode
+        isBuffering = true
+        playerError = null
     }
 
     fun togglePlayPause() {
@@ -567,7 +634,7 @@ fun PlayerScreen(
         prefs.streamQuality = nextQuality
         transcodeOffsetSec = position
         rawPosMs = 0L
-        usingTranscodeFallback = nextQuality !in setOf("auto", "original")
+        usingTranscodeFallback = needsMix || nextQuality !in setOf("auto", "original")
         isBuffering = true
         showSettingsDialog = false
         hudInteractionTick++
@@ -608,7 +675,10 @@ fun PlayerScreen(
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekDelta(-10_000L)
                     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekDelta(10_000L)
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        if (key.repeatCount == 0) togglePlayPause()
+                        if (key.repeatCount == 0) {
+                            if (marker != null && !controlsVisible && code != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) skip(marker)
+                            else togglePlayPause()
+                        }
                         controlsVisible = true
                     }
                     KeyEvent.KEYCODE_MEDIA_PLAY -> exoPlayer.play()
@@ -616,7 +686,9 @@ fun PlayerScreen(
                     KeyEvent.KEYCODE_MEDIA_STOP -> onExit()
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CAPTIONS -> openAudio()
                     KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> openOptions()
-                    KeyEvent.KEYCODE_MEDIA_NEXT -> nextEpisode?.let { onSwitchEpisode(it) }
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> if (key.repeatCount == 0) nextEpisode?.let { onSwitchEpisode(it) }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (key.repeatCount == 0) previousEpisode?.let { onSwitchEpisode(it) }
+                    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> if (key.repeatCount == 0) marker?.let { skip(it) }
                     else -> return@onPreviewKeyEvent false
                 }
                 true
@@ -647,11 +719,12 @@ fun PlayerScreen(
                 if (view.player != exoPlayer) view.player = exoPlayer
                 view.resizeMode = resizeMode
                 view.subtitleView?.apply {
+                    setBottomPaddingFraction(if (raised) 0.20f else 0.08f)
                     setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subTextSizeSp)
                     val bg = if (subBlackBox) android.graphics.Color.argb(190, 0, 0, 0) else android.graphics.Color.TRANSPARENT
                     setStyle(
                         CaptionStyleCompat(
-                            android.graphics.Color.WHITE,
+                            colours[captionColour].toArgb(),
                             bg,
                             android.graphics.Color.TRANSPARENT,
                             CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
@@ -671,6 +744,24 @@ fun PlayerScreen(
             }
         }
 
+        if (marker != null && !controlsVisible && !showSettingsDialog && !showTracksDialog && upNextCountdown == null) {
+            Text("OK   Skip ${marker.label}", color = Color.White, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(34.dp)
+                    .background(Color(0xE6191919), RoundedCornerShape(8.dp)).padding(16.dp))
+        }
+        if (diagnostics && !showSettingsDialog && !showTracksDialog) {
+            val format = exoPlayer.videoFormat
+            val audio = exoPlayer.audioFormat
+            val dropped = exoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
+            val path = if (usingTranscodeFallback) "Server MP4" else "Direct"
+            val size = format?.let { "${it.width}×${it.height}  ${it.sampleMimeType.orEmpty().removePrefix("video/")}" } ?: "Opening"
+            val channels = audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" } ?: "—"
+            Text("$path  ·  $size  ·  $channels\nBuffer ${bufferMs / 1000}s  ·  Rebuffers $stalls  ·  Dropped $dropped",
+                modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
+                    .background(Color(0xDA101115), RoundedCornerShape(8.dp)).padding(12.dp),
+                color = Color.White, fontSize = 14.sp)
+        }
+
         // Keep the preview at the requested frame while playback resumes.
         AnimatedVisibility(
             visible = seekBadgeText != null,
@@ -682,8 +773,8 @@ fun PlayerScreen(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xEF101115)).padding(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                TvImage(api.getThumbnailUrl(mediaType, media.id, seekPreviewSec), null,
-                    Modifier.size(160.dp, 90.dp).clip(RoundedCornerShape(7.dp)), 240, 136)
+                TvImage(api.getThumbnailUrl(mediaType, media.id, seekPreviewSec / 2 * 2), null,
+                    Modifier.size(224.dp, 126.dp).clip(RoundedCornerShape(7.dp)), 320, 180)
                 Text("${seekBadgeText.orEmpty()}    ${formatTimeSeconds(seekPreviewSec)}",
                     modifier = Modifier.padding(vertical = 5.dp), color = Color.White,
                     fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -1024,8 +1115,9 @@ fun PlayerScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Playback Options", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
                             }
+                            previousEpisode?.let { ep -> TvActionButton("Previous", onClick = { onSwitchEpisode(ep) }) }
                             nextEpisode?.let { ep ->
-                                TvActionButton("Next episode", onClick = { onSwitchEpisode(ep) })
+                                TvActionButton("Next", onClick = { onSwitchEpisode(ep) })
                             }
                             TvActionButton(
                                 text = "Done",
@@ -1047,6 +1139,27 @@ fun PlayerScreen(
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("AUDIO OUTPUT", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("Auto", "Stereo", "5.1").forEach { mix ->
+                                    TvPillChip(mix, audioOutput == mix, { changeMix(normalize, mix) })
+                                }
+                                TvPillChip("Normalize", normalize, { changeMix(!normalize, audioOutput) })
+                            }
+                            Text("Auto keeps original audio on direct play. Mixing uses server MP4. 5.1 needs a multichannel source and compatible output.",
+                                color = CineColors.TextSecondary, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TvPillChip("Diagnostics", diagnostics, { diagnostics = !diagnostics; showSettingsDialog = false })
+                                TvPillChip("Auto-skip chapters", autoSkip, { autoSkip = !autoSkip; prefs.skipChapters = autoSkip })
+                                marker?.let { part -> TvPillChip("Skip ${part.label}", false, { showSettingsDialog = false; skip(part) }) }
+                            }
+                            if (nextEpisode != null && prefs.autoPlayNextEpisode) {
+                                TvPillChip("Next episode without countdown", instantNext, {
+                                    instantNext = !instantNext
+                                    prefs.instantNext = instantNext
+                                    if (instantNext) upNextCountdown = null
+                                })
+                            }
                             Text("PLAYBACK SPEED", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
@@ -1084,6 +1197,14 @@ fun PlayerScreen(
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Subtitle preview", color = colours[captionColour], fontSize = subTextSizeSp.sp,
+                                modifier = Modifier.background(if (subBlackBox) Color.Black else Color.Transparent).padding(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("White", "Yellow", "Warm").forEachIndexed { index, label ->
+                                    TvPillChip(label, captionColour == index, { captionColour = index; prefs.subtitleColour = index })
+                                }
+                                TvPillChip("Raise text", raised, { raised = !raised; prefs.raisedSubtitles = raised })
+                            }
                             Text("SUBTITLE SIZE", color = CineColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("Small" to 18f, "Normal" to 22f, "Large" to 28f).forEach { (label, size) ->

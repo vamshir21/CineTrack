@@ -105,6 +105,30 @@ class PrefsStore(context: Context) {
         get() = prefs.getFloat("subtitle_size", 22f).coerceIn(16f, 34f)
         set(value) = prefs.edit().putFloat("subtitle_size", value.coerceIn(16f, 34f)).apply()
 
+    var subtitleColour: Int
+        get() = prefs.getInt("caption_colour", 0).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt("caption_colour", value).apply()
+
+    var raisedSubtitles: Boolean
+        get() = prefs.getBoolean("raised_subtitles", false)
+        set(value) = prefs.edit().putBoolean("raised_subtitles", value).apply()
+
+    var normalize: Boolean
+        get() = prefs.getBoolean("normalize", false)
+        set(value) = prefs.edit().putBoolean("normalize", value).apply()
+
+    var audioOutput: String
+        get() = prefs.getString("mix", "Auto") ?: "Auto"
+        set(value) = prefs.edit().putString("mix", value).apply()
+
+    var instantNext: Boolean
+        get() = prefs.getBoolean("instant_next", false)
+        set(value) = prefs.edit().putBoolean("instant_next", value).apply()
+
+    var skipChapters: Boolean
+        get() = prefs.getBoolean("skip_chapters", false)
+        set(value) = prefs.edit().putBoolean("skip_chapters", value).apply()
+
     var subtitleBox: Boolean
         get() = prefs.getBoolean("subtitle_box", false)
         set(value) = prefs.edit().putBoolean("subtitle_box", value).apply()
