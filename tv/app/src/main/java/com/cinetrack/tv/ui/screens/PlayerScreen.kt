@@ -65,7 +65,9 @@ import com.cinetrack.tv.data.PrefsStore
 import com.cinetrack.tv.data.model.PlaybackSegment
 import com.cinetrack.tv.data.model.MediaItem as CineMediaItem
 import com.cinetrack.tv.ui.theme.CineColors
-import com.cinetrack.tv.ui.theme.TvImage
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import com.cinetrack.tv.ui.theme.TvActionButton
 import com.cinetrack.tv.ui.theme.TvPillChip
 import com.cinetrack.tv.ui.theme.formatTimeSeconds
@@ -193,6 +195,35 @@ fun PlayerScreen(
     }
 
     // Probe backend subtitle tracks quickly (<30ms on LAN) so SRT/ASS subtitles work via WebVTT sideload
+    // Keep a whole-title contact sheet and a bounded set of detailed frames.
+    var sheet by remember { mutableStateOf<Bitmap?>(null) }
+    val frames = remember { mutableStateMapOf<Long, Bitmap>() }
+    val bucket = seekPreviewSec / 2 * 2
+    LaunchedEffect(hasStarted) {
+        if (!hasStarted) return@LaunchedEffect
+        repeat(4) {
+            val image = api.preview(mediaType, media.id, null)
+            if (image != null) {
+                sheet = image
+                return@LaunchedEffect
+            }
+            delay(4000)
+        }
+    }
+    val center = if (seekBadgeText != null) bucket else effectivePosMs / 10000 * 10
+    LaunchedEffect(center, hasStarted, controlsVisible, seekBadgeText != null) {
+        if (!hasStarted || !controlsVisible) return@LaunchedEffect
+        delay(85)
+        for (second in listOf(center, center + 10, center - 10, center + 20, center - 20)) {
+            if (second < 0 || second * 1000 >= totalDurationMs || second in frames) continue
+            val image = api.preview(mediaType, media.id, second) ?: continue
+            if (frames.size >= 28) {
+                frames.keys.maxByOrNull { kotlin.math.abs(it - center) }?.let { frames.remove(it) }
+            }
+            frames[second] = image
+        }
+    }
+
     LaunchedEffect(media.id, mediaType) {
         isPreparingTracks = true
         val tracksResp = api.getStreamTracks(mediaType, media.id)
@@ -418,7 +449,7 @@ fun PlayerScreen(
                 if (!isTranscodingNow.value) {
                     val resumeAt = (effectivePosNow.value / 1000.0).takeIf { it > 1.0 } ?: startPositionSec
                     transcodeOffsetSec = resumeAt
-                    quality = quality.takeUnless { it == "original" } ?: "auto"
+                    // Retry with the original video track in an MP4 container.
                     rawPosMs = 0L
                     isBuffering = true
                     usingTranscodeFallback = true
@@ -530,7 +561,15 @@ fun PlayerScreen(
         hudInteractionTick++
     }
 
-    fun seekDelta(deltaMs: Long) {
+    var pendingSeek by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(pendingSeek) {
+        val target = pendingSeek ?: return@LaunchedEffect
+        delay(200)
+        pendingSeek = null
+        seekToMs(target)
+    }
+
+    fun seekDelta(deltaMs: Long, repeating: Boolean = false) {
         if (upNextCountdown != null) {
             upNextCountdown = null
             upNextDismissed = true
@@ -538,10 +577,17 @@ fun PlayerScreen(
         val label = if (deltaMs < 0) "-10s" else "+10s"
         seekBadgeText = label
         controlsVisible = true
-        val base = if (usingTranscodeFallback) (transcodeOffsetSec * 1000).toLong() + rawPosMs
+        val base = pendingSeek ?: if (usingTranscodeFallback) effectivePosMs
                    else exoPlayer.currentPosition.coerceAtLeast(0L)
-        seekPreviewSec = (base + deltaMs).coerceIn(0L, totalDurationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) / 1000
-        seekToMs(base + deltaMs)
+        val target = (base + deltaMs).coerceIn(0L, totalDurationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        seekPreviewSec = target / 1000
+        if (repeating) {
+            pendingSeek = target
+            hudInteractionTick++
+        } else {
+            pendingSeek = null
+            seekToMs(target)
+        }
     }
 
     val marker = markers.firstOrNull { it != skipped && effectivePosMs in it.start until it.end &&
@@ -672,8 +718,8 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))
                     return@onPreviewKeyEvent false
                 when (code) {
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekDelta(-10_000L)
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekDelta(10_000L)
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> seekDelta(-10_000L, key.repeatCount > 0)
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seekDelta(10_000L, key.repeatCount > 0)
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (key.repeatCount == 0) {
                             if (marker != null && !controlsVisible && code != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) skip(marker)
@@ -738,7 +784,7 @@ fun PlayerScreen(
         )
 
         // Buffering Spinner
-        if ((isPreparingTracks || isBuffering) && playerError == null) {
+        if ((isPreparingTracks || isBuffering) && playerError == null && seekBadgeText == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = CineColors.NetflixRed, modifier = Modifier.size(48.dp))
             }
@@ -753,7 +799,11 @@ fun PlayerScreen(
             val format = exoPlayer.videoFormat
             val audio = exoPlayer.audioFormat
             val dropped = exoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
-            val path = if (usingTranscodeFallback) "Server MP4" else "Direct"
+            val path = when {
+                !usingTranscodeFallback -> "Direct · Original"
+                quality in setOf("auto", "original") -> "Original video · AAC"
+                else -> "Transcoded · $quality"
+            }
             val size = format?.let { "${it.width}×${it.height}  ${it.sampleMimeType.orEmpty().removePrefix("video/")}" } ?: "Opening"
             val channels = audio?.channelCount?.takeIf { it > 0 }?.let { "$it ch" } ?: "—"
             Text("$path  ·  $size  ·  $channels\nBuffer ${bufferMs / 1000}s  ·  Rebuffers $stalls  ·  Dropped $dropped",
@@ -773,8 +823,18 @@ fun PlayerScreen(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xEF101115)).padding(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                TvImage(api.getThumbnailUrl(mediaType, media.id, seekPreviewSec / 2 * 2), null,
-                    Modifier.size(224.dp, 126.dp).clip(RoundedCornerShape(7.dp)), 320, 180)
+                val count = 16 * ((sheet?.height ?: 270) / 90).coerceIn(3, 24)
+                val cell = (bucket * 1000 * count / totalDurationMs.coerceAtLeast(1)).toInt().coerceIn(0, count - 1)
+                val coarse = remember(sheet, cell) {
+                    sheet?.takeIf { it.width == 2560 && it.height == 90 * (count / 16) }?.let {
+                        Bitmap.createBitmap(it, cell % 16 * 160, cell / 16 * 90, 160, 90)
+                    }
+                }
+                val nearby = frames.keys.minByOrNull { kotlin.math.abs(it - bucket) }
+                val frame = nearby?.takeIf { kotlin.math.abs(it - bucket) <= 6 }?.let { frames[it] } ?: coarse
+                frame?.let {
+                    Image(it.asImageBitmap(), null, Modifier.size(224.dp, 126.dp).clip(RoundedCornerShape(7.dp)))
+                }
                 Text("${seekBadgeText.orEmpty()}    ${formatTimeSeconds(seekPreviewSec)}",
                     modifier = Modifier.padding(vertical = 5.dp), color = Color.White,
                     fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -806,9 +866,9 @@ fun PlayerScreen(
                             exoPlayer.prepare()
                             exoPlayer.play()
                         })
-                        TvActionButton("Try 720p", onClick = {
+                        TvActionButton("Try 1080p", onClick = {
                             playerError = null
-                            selectQuality("720p")
+                            selectQuality("1080p")
                         })
                         TvActionButton("Back", onClick = onExit)
                     }
@@ -1146,7 +1206,7 @@ fun PlayerScreen(
                                 }
                                 TvPillChip("Normalize", normalize, { changeMix(!normalize, audioOutput) })
                             }
-                            Text("Auto keeps original audio on direct play. Mixing uses server MP4. 5.1 needs a multichannel source and compatible output.",
+                            Text("Auto and Original preserve video on the updated server. Mixing changes audio only. 5.1 needs compatible hardware.",
                                 color = CineColors.TextSecondary, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TvPillChip("Diagnostics", diagnostics, { diagnostics = !diagnostics; showSettingsDialog = false })

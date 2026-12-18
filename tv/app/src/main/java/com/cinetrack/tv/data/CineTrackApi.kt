@@ -66,9 +66,11 @@ class CineTrackApi {
         output: String = "Auto"
     ): String {
         val type = if (mediaType == "episode") "episode" else "movie"
+        // Auto stays lossless on the video track, including when converting audio.
+        val serverQuality = if (quality == "auto") "original" else quality
         // A fallback at time zero must actually request MP4, even with original quality.
         return "$baseUrl/api/stream/$type/$mediaId?format=mp4&audio=$audioTrack" +
-            "&start=${startSec.coerceAtLeast(0.0)}&quality=$quality&normalize=$normalize&surround=${output == "5.1"}"
+            "&start=${startSec.coerceAtLeast(0.0)}&quality=$serverQuality&normalize=$normalize&surround=${output == "5.1"}"
     }
 
     fun getSubtitleVttUrl(mediaType: String, mediaId: Int, trackId: String, offsetSec: Double = 0.0): String {
@@ -81,6 +83,27 @@ class CineTrackApi {
         val type = if (mediaType == "episode") "episode" else "movie"
         return "$baseUrl/api/stream/thumbnail/$type/$mediaId?t=${seconds.coerceAtLeast(0L)}"
     }
+
+    private val previewClient by lazy {
+        client.newBuilder().readTimeout(65, TimeUnit.SECONDS).build()
+    }
+
+    suspend fun preview(type: String, id: Int, second: Long?): android.graphics.Bitmap? =
+        withContext(Dispatchers.IO) {
+            val url = if (second == null) "$baseUrl/api/stream/storyboard/$type/$id"
+                      else getThumbnailUrl(type, id, second)
+            val request = Request.Builder().url(url).apply {
+                activeProfileId?.let { header("X-Profile-ID", it.toString()) }
+            }.build()
+            try {
+                previewClient.newCall(request).execute().use { response ->
+                    if (response.code != 200) return@withContext null
+                    response.body?.byteStream()?.let { android.graphics.BitmapFactory.decodeStream(it) }
+                }
+            } catch (_: java.io.IOException) {
+                null
+            }
+        }
 
     suspend fun getSegments(type: String, id: Int): PlaybackSegments =
         gson.fromJson(getJson("/api/stream/segments/$type/$id"), PlaybackSegments::class.java)
