@@ -506,6 +506,12 @@ def test():
     QTimer.singleShot(520, save_style)
     click("Subtitles", "Subtitle appearance")
     assert w.prefs.value("captionSize", type=int) == 12
+    until(lambda: c.captions.label.isVisible())
+    assert "CineTrack test captions" in c.captions.label.text()
+    click("Options", "Live diagnostics")
+    until(lambda: c.diagnostics.isVisible() and "Dropped" in c.diagnostics.text())
+    QTest.keyClick(c, Qt.Key.Key_D)
+    assert c.diagnostics.isHidden()
 
     def accept_dialog():
         modal = app.activeModalWidget()
@@ -556,14 +562,24 @@ def test():
     QTest.qWait(600)
     click("−10 s")
     QTest.qWait(500)
-    QTest.mouseClick(
+    QTest.mousePress(
+        c.timeline, Qt.MouseButton.LeftButton, pos=QPoint(c.timeline.width() // 5, 8)
+    )
+    until(
+        lambda: (
+            c.preview.isVisible()
+            and c.still.pixmap() is not None
+            and not c.still.pixmap().isNull()
+        )
+    )
+    QTest.mouseRelease(
         c.timeline, Qt.MouseButton.LeftButton, pos=QPoint(c.timeline.width() // 5, 8)
     )
     QTest.qWait(600)
     assert 6500 < c.position < 11000, c.position
     QTest.qWait(800)
     assert c.player.audio_get_track() == c.tracks("audio")[-1][0]
-    assert c.player.video_get_spu() == c.tracks("sub")[-1][0]
+    assert c.active_subtitle() == c.tracks("sub")[-1][0]
     click("Mini")
     QTest.qWait(400)
     assert c.pip and w.width() < 600
@@ -712,8 +728,22 @@ def test():
     w.play(resolve("episode", 1, 1))
     until(lambda: c.ready)
     for name, num in (("Next", 2), ("Previous", 1)):
+        engine = c.engine
+        assert c.prepared
         click(name)
         until(lambda: c.ready and c.item["id"] == num)
+        assert c.engine is engine
+    click("Options", "Next episode without countdown")
+    c.seek(c.duration - 1800)
+    until(lambda: c.ready and c.item["id"] == 2)
+    click("Audio", "Normalize volume")
+    click("Audio", "Apply audio now")
+    until(lambda: c.ready)
+    assert "--audio-filter=normvol" in c.engine_options
+    click("Audio", "Speaker output")
+    c.panel.setCurrentRow(2)
+    QTest.keyClick(c.panel, Qt.Key.Key_Return)
+    until(lambda: c.ready and "--stereo-mode=5" in c.engine_options)
     click("←  Back")
     QTest.qWait(300)
     with patch.object(

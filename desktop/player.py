@@ -1,11 +1,13 @@
 """Qt video surface backed by libVLC. Owns a single local playback session."""
 
 import time
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal, QPoint
+from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PyQt6.QtGui import QCursor, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QComboBox,
@@ -26,6 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .library import resolve
+from .captions import Captions
 from .surface import Surface
 from .probe import probe
 
@@ -39,6 +42,14 @@ def clock(ms):
 class Scrubber(QSlider):
     """Jump on click and seek once on release while dragging."""
 
+    hovered = pyqtSignal(int)
+    departed = pyqtSignal()
+
+    def leaveEvent(self, event):
+        if not self.isSliderDown():
+            self.departed.emit()
+        super().leaveEvent(event)
+
     def point(self, event):
         pos = round(self.maximum() * event.position().x() / max(1, self.width()))
         self.setSliderPosition(max(0, min(self.maximum(), pos)))
@@ -51,6 +62,10 @@ class Scrubber(QSlider):
     def mouseMoveEvent(self, event):
         if self.isSliderDown():
             self.point(event)
+        else:
+            self.hovered.emit(
+                round(self.maximum() * event.position().x() / max(1, self.width()))
+            )
 
     def mouseReleaseEvent(self, event):
         if self.isSliderDown():
@@ -70,6 +85,15 @@ class Cinema(QWidget):
         self.sound = "Original"
         self.video = Surface(self)
         self.video.setParent(self)
+        self.captions = Captions(self)
+        self.caption_style = self.saved_style()
+        self.external_subs = {}
+        self.prepared = {}
+        self.diagnostics = QLabel(self)
+        self.diagnostics.setStyleSheet(
+            "background:rgba(10,12,17,225); color:white; padding:10px; border-radius:8px"
+        )
+        self.diagnostics.hide()
         self.video.lower()
         self.inspect = ThreadPoolExecutor(max_workers=1)
         self.facts = {}
@@ -115,22 +139,40 @@ class Cinema(QWidget):
         self.timeline = Scrubber(Qt.Orientation.Horizontal)
         self.timeline.setAccessibleName("Playback position")
         self.timeline.sliderReleased.connect(lambda: self.seek(self.timeline.value()))
-        self.preview = QLabel(self)
+        self.timeline.setMouseTracking(True)
+        self.preview = QWidget(self)
+        self.preview.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.preview.setObjectName("preview")
         self.preview.setStyleSheet(
-            "background:#12131a;border:2px solid white;border-radius:5px"
+            "#preview{background:#101116;border-radius:9px;border:1px solid #777} QLabel{font-weight:bold}"
         )
+        preview_layout = QVBoxLayout(self.preview)
+        preview_layout.setContentsMargins(5, 5, 5, 5)
+        self.still = QLabel()
+        self.still.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.still.setFixedSize(224, 126)
+        self.preview_clock = QLabel()
+        self.preview_clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_layout.addWidget(self.still)
+        preview_layout.addWidget(self.preview_clock)
         self.preview.hide()
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.thumbnail)
+        self.preview_expiry = QTimer(self)
+        self.preview_expiry.setSingleShot(True)
+        self.preview_expiry.timeout.connect(self.hide_preview)
         self.timeline.sliderMoved.connect(self.scrub)
-        self.timeline.sliderReleased.connect(self.preview.hide)
-        self.timeline.sliderReleased.connect(self.preview_timer.stop)
-        from PyQt6.QtNetwork import QNetworkAccessManager
-
+        self.timeline.hovered.connect(self.scrub)
+        self.timeline.departed.connect(self.hide_preview)
+        self.timeline.sliderReleased.connect(self.hide_preview)
         self.network = QNetworkAccessManager(self)
-        self.network.finished.connect(self.show_preview)
         self.request = None
+        self.preview_bucket = None
+        self.segment_timer = QTimer(self)
+        self.segment_timer.setSingleShot(True)
+        self.segment_timer.timeout.connect(self.load_segments)
+        self.segment_request = None
         self.pip = False
         self.panel = None
         self.skip_marker.raise_()
@@ -172,6 +214,7 @@ class Cinema(QWidget):
             "A": lambda: self.menu("audio"),
             "S": lambda: self.menu("sub"),
             "?": self.help,
+            "D": self.toggle_diagnostics,
             "C": lambda: self.menu("chapter"),
             "Media Play": self.pause,
             "Up": lambda: self.volume.setValue(self.volume.value() + 5),
@@ -259,42 +302,97 @@ class Cinema(QWidget):
         row.addWidget(button)
         return button
 
+    def hide_preview(self):
+        self.preview.hide()
+        self.preview_timer.stop()
+        self.preview_expiry.stop()
+        self.preview_bucket = None
+        if self.request:
+            reply, self.request = self.request, None
+            reply.abort()
+
     def scrub(self, position):
-        self.elapsed.setText(clock(position))
-        self.preview_timer.start(220)
+        if not self.duration or self.pip or not self.player:
+            return
+        self.preview_expiry.stop()
+        position = max(0, min(position, self.duration - 1))
+        bucket = position // 2000 * 2
+        if self.timeline.isSliderDown():
+            self.elapsed.setText(clock(position))
+        if self.preview_bucket != bucket:
+            self.preview_bucket = bucket
+            self.still.setText("Loading frame…")
+            if not self.preview_timer.isActive() and not self.request:
+                self.preview_timer.start(90)
+        self.preview_clock.setText(clock(position))
+        self.preview.adjustSize()
+        x = self.timeline.x() + int(self.timeline.width() * position / self.duration)
+        self.preview.move(
+            max(
+                0,
+                min(self.width() - self.preview.width(), x - self.preview.width() // 2),
+            ),
+            self.timeline.y() - self.preview.height() - 10,
+        )
+        self.preview.raise_()
+        self.preview.show()
 
     def thumbnail(self):
-        from PyQt6.QtCore import QUrl
-        from PyQt6.QtNetwork import QNetworkRequest
-
-        if not self.item or not self.timeline.isSliderDown():
+        if not self.item or self.preview_bucket is None:
             return
-        if self.request:
-            self.request.abort()
-        bucket = self.timeline.sliderPosition() // 5000 * 5
+        bucket = self.preview_bucket
         url = f"{self.shell.origin}/api/stream/thumbnail/{self.item['kind']}/{self.item['id']}?t={bucket}"
-        self.request = self.network.get(QNetworkRequest(QUrl(url)))
+        reply = self.network.get(QNetworkRequest(QUrl(url)))
+        self.request = reply
 
-    def show_preview(self, reply):
-        reply.deleteLater()
-        if self.request is not reply:
+        def done():
+            reply.deleteLater()
+            if self.request is not reply:
+                return
+            self.request = None
+            if self.preview_bucket != bucket:
+                self.thumbnail()
+                return
+            image = QPixmap()
+            if not reply.error().value and image.loadFromData(reply.readAll()):
+                self.still.setPixmap(
+                    image.scaled(
+                        self.still.size(),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+            else:
+                self.still.setText("Preview unavailable")
+
+        reply.finished.connect(done)
+
+    def load_segments(self):
+        if not self.item or self.segment_request:
             return
-        self.request = None
-        if not self.timeline.isSliderDown() or reply.error().value:
-            return
-        image = QPixmap()
-        if image.loadFromData(reply.readAll()):
-            self.preview.setPixmap(image.scaledToWidth(180))
-            self.preview.adjustSize()
-            x = int(
-                self.width() * self.timeline.sliderPosition() / max(1, self.duration)
-            )
-            self.preview.move(
-                max(0, min(self.width() - 190, x - 90)),
-                self.timeline.y() - self.preview.height() - 8,
-            )
-            self.preview.raise_()
-            self.preview.show()
+        url = f"{self.shell.origin}/api/stream/segments/{self.item['kind']}/{self.item['id']}"
+        reply = self.network.get(QNetworkRequest(QUrl(url)))
+        self.segment_request = reply
+
+        def done():
+            reply.deleteLater()
+            if self.segment_request is not reply:
+                return
+            self.segment_request = None
+            if reply.error().value:
+                return
+            try:
+                data = json.loads(bytes(reply.readAll()))
+                self.segments = [
+                    (m["start"], m["end"], m["label"], m["source"])
+                    for m in data["segments"]
+                ]
+                if data["pending"] and time.monotonic() - self.started < 90:
+                    self.segment_timer.start(2500)
+            except (ValueError, KeyError, TypeError):
+                return
+
+        reply.finished.connect(done)
 
     def back(self):
         if self.panel is not None:
@@ -350,31 +448,20 @@ class Cinema(QWidget):
             Qt.CursorShape.ArrowCursor if visible else Qt.CursorShape.BlankCursor
         )
 
-    def start(self, item):
-        import vlc
-
-        if not item or not Path(item["file_path"]).is_file():
-            QMessageBox.warning(
-                self.shell,
-                "File unavailable",
-                "Reconnect the drive or check the media folder.",
-            )
-            return
-        self.stop()
-        self.item = item
-        self.facts = {}
-        self.inspection = self.inspect.submit(probe, Path(item["file_path"]))
-        self.last_marker = None
-        self.chrome(not self.pip)
-        self.show_until = time.monotonic() + 3
-        self.series_key = f"tracks/{item['profile']}/{item.get('series_id', 'movies')}/"
+    def audio_options(self):
         filters = (
             ["--audio-filter=normvol"]
             if self.shell.prefs.value("normalize", False, type=bool)
             else []
         )
-        self.engine = vlc.Instance(
+        return (
+            "--stereo-mode=" + str(self.shell.prefs.value("mix", 0, type=int)),
             *filters,
+        )
+
+    def options(self):
+        return (
+            *self.audio_options(),
             "--no-video-title-show",
             "--no-snapshot-preview",
             "--freetype-background-opacity="
@@ -390,8 +477,53 @@ class Cinema(QWidget):
             ),
             "--freetype-rel-fontsize=" + str(self.shell.prefs.value("captionSize", 16)),
         )
+
+    def start(self, item):
+        import vlc
+
+        if not item or not Path(item["file_path"]).is_file():
+            QMessageBox.warning(
+                self.shell,
+                "File unavailable",
+                "Reconnect the drive or check the media folder.",
+            )
+            return
+        reuse = (
+            self.item
+            and self.item["kind"] == item["kind"] == "episode"
+            and self.item["id"] != item["id"]
+        )
+        if reuse and self.engine_options != self.options():
+            reuse = False
+        warm = self.prepared.pop(item["file_path"], None) if reuse else None
+        self.stop(reuse=bool(reuse))
+        self.external_subs = {}
+        self.item = item
+        self.facts = {}
+        self.inspection = self.inspect.submit(probe, Path(item["file_path"]))
+        self.last_marker = None
+        self.segments = []
+        self.segment_timer.start(100)
+        self.chrome(not self.pip)
+        self.show_until = time.monotonic() + 3
+        self.series_key = f"tracks/{item['profile']}/{item.get('series_id', 'movies')}/"
+        self.active_audio_options = self.audio_options()
+        self.engine_options = self.options()
+        if self.engine is None:
+            self.engine = vlc.Instance(*self.engine_options)
         self.player = p = self.engine.media_player_new()
-        media = self.engine.media_new_path(item["file_path"])
+        media = warm or self.engine.media_new_path(item["file_path"])
+        self.cache_percent = None
+        self.buffering_events = 0
+        self.events = p.event_manager()
+
+        def buffering(event):
+            value = event.u.new_cache
+            if self.cache_percent == 100 and value < 100:
+                self.buffering_events += 1
+            self.cache_percent = value
+
+        self.events.event_attach(vlc.EventType.MediaPlayerBuffering, buffering)
         if item["start"]:
             media.add_option(f":start-time={item['start']}")
         p.set_media(media)
@@ -400,6 +532,8 @@ class Cinema(QWidget):
         self.setFocus()
         self.video.attach(p)
         ep = item["kind"] == "episode"
+        self.next.setEnabled(True)
+        self.next.setToolTip("")
         self.next.setVisible(ep or bool(item.get("queue")))
         self.previous.setVisible(ep)
         self.title.setText(
@@ -408,8 +542,9 @@ class Cinema(QWidget):
         )
         self.title.setToolTip(self.title.text())
         self.status.setText("Opening…")
-        self.muted = False
-        self.mute_button.setText("Mute")
+        self.muted = self.muted if reuse else False
+        self.mute_button.setText("Unmute" if self.muted else "Mute")
+        self.restore = None
         self.timeline.setRange(0, 0)
         self.elapsed.clear()
         self.duration = self.position = self.last_saved = 0
@@ -419,7 +554,41 @@ class Cinema(QWidget):
         if p.play() < 0:
             self.fail()
             return
-        self.timer.start(350)
+        self.timer.start(250)
+        if ep:
+            self.prepare_neighbors()
+
+    def prepare_neighbors(self):
+        import vlc
+
+        for direction, button in ((1, self.next), (-1, self.previous)):
+            neighbor = resolve(
+                "episode", self.item["id"], self.item["profile"], direction
+            )
+            path = neighbor and neighbor["file_path"]
+            exists = bool(path and Path(path).is_file())
+            button.setEnabled(exists)
+            button.setToolTip(
+                (neighbor["title"] or "Episode") if exists else "No available episode"
+            )
+            if exists and path not in self.prepared:
+                media = self.engine.media_new_path(path)
+                media.parse_with_options(vlc.MediaParseFlag.local, 2500)
+                self.prepared[path] = media
+
+    def apply_audio(self):
+        p = self.player
+        if not p or not self.ready or self.options() == self.engine_options:
+            return
+        state = (
+            p.get_rate(),
+            not p.is_playing(),
+            self.muted,
+            self.video.aspect,
+            p.audio_get_delay(),
+        )
+        self.start({**self.item, "start": max(0, p.get_time()) / 1000})
+        self.restore = state
 
     def fail(self):
         self.finish()
@@ -452,7 +621,10 @@ class Cinema(QWidget):
 
     def skip(self, seconds):
         if self.player:
-            self.seek(self.player.get_time() + seconds * 1000)
+            target = self.player.get_time() + seconds * 1000
+            self.seek(target)
+            self.scrub(target)
+            self.preview_expiry.start(1800)
 
     def tracks(self, kind):
         p = self.player
@@ -476,6 +648,10 @@ class Cinema(QWidget):
             self.shell.prefs.setValue(self.series_key + kind, label)
             if kind == "audio":
                 self.player.audio_set_mute(self.muted)
+            else:
+                self.captions.reset()
+                if self.shell.prefs.value("styledCaptions", False, type=bool):
+                    self.captions.activate(number, self.external_subs.get(number))
 
     def menu(self, kind):
         p = self.player
@@ -504,17 +680,32 @@ class Cinema(QWidget):
                 menu.setCurrentRow(len(callbacks) - 1)
 
         if kind in ("audio", "sub"):
-            active = p.audio_get_track() if kind == "audio" else p.video_get_spu()
+            active = p.audio_get_track() if kind == "audio" else self.active_subtitle()
             for i, name in self.tracks(kind):
                 option(name, lambda i=i, n=name: self.track(kind, i, n), i == active)
             option("Adjust sync…", lambda: self.delay(kind))
             if kind == "audio":
                 preference("Normalize volume · next video", "normalize")
+                option("Speaker output", lambda: self.menu("mix"))
+                if self.audio_options() != self.active_audio_options:
+                    option("Apply audio now", self.apply_audio)
                 for mode in ("Original", "Dialogue", "Night"):
                     option(mode, lambda m=mode: self.audio_mode(m), mode == self.sound)
             if kind == "sub":
                 option("Load subtitle file…", self.subtitle)
                 option("Subtitle appearance…", self.style_dialog)
+        elif kind == "mix":
+            for value, label in [
+                (0, "Automatic · native surround"),
+                (1, "Stereo"),
+                (5, "Dolby Surround mix"),
+                (6, "Headphones · spatial"),
+            ]:
+                option(
+                    label,
+                    lambda value=value: self.set_mix(value),
+                    self.shell.prefs.value("mix", 0, type=int) == value,
+                )
         elif kind == "sleep":
             for minutes in (15, 30, 45, 60, 90):
                 option(
@@ -537,6 +728,8 @@ class Cinema(QWidget):
                 option("No chapters · Back", lambda: self.menu("options"))
         else:
             preference("Auto-skip labelled chapters", "binge")
+            if self.item["kind"] == "episode" and self.item["auto"]:
+                preference("Next episode without countdown", "instantNext")
             option("Chapters", lambda: self.menu("chapter"))
             option("Next frame  .", self.frame_step)
             option("Sleep timer", lambda: self.menu("sleep"))
@@ -548,6 +741,11 @@ class Cinema(QWidget):
                 option(
                     ratio, lambda r=ratio: self.aspect(r), self.video.aspect == ratio
                 )
+            option(
+                "Live diagnostics   D",
+                self.toggle_diagnostics,
+                not self.diagnostics.isHidden(),
+            )
             option("Playback information", self.information)
             option("Keyboard shortcuts", self.help)
 
@@ -585,6 +783,39 @@ class Cinema(QWidget):
         self.video.aspect = ratio
         self.video.update()
 
+    def set_mix(self, value):
+        self.shell.prefs.setValue("mix", value)
+        self.apply_audio()
+
+    def toggle_diagnostics(self):
+        self.diagnostics.setVisible(self.diagnostics.isHidden())
+        if not self.diagnostics.isHidden():
+            self.update_diagnostics()
+
+    def update_diagnostics(self):
+        import vlc
+
+        p = self.player
+        if not p or self.diagnostics.isHidden():
+            return
+        media = p.get_media()
+        stats = vlc.MediaStats()
+        details = "Reading stream…"
+        if media:
+            if media.get_stats(stats):
+                details = f"Decoded {stats.decoded_video}    Dropped {stats.lost_pictures}    Input {stats.input_bitrate * 8:.1f} Mbps"
+            media.release()
+        size = p.video_get_size(0) if self.ready else None
+        size = f"{size[0]} × {size[1]}" if size else "Opening"
+        percent = "—" if self.cache_percent is None else f"{self.cache_percent:.0f}%"
+        self.diagnostics.setText(
+            f"{size}    {self.facts.get('codec', '')}    {self.facts.get('range', '')}    {p.get_fps():.2f} fps\n"
+            f"{details}\nCache {percent}    Buffer cycles {self.buffering_events}    {p.get_rate():.2f}×"
+        )
+        self.diagnostics.adjustSize()
+        self.diagnostics.move(24, 85 if self.top.isVisible() else 22)
+        self.diagnostics.raise_()
+
     def information(self):
         p = self.player
         width, height = p.video_get_size(0)
@@ -594,7 +825,30 @@ class Cinema(QWidget):
             f"{width} × {height}  ·  {p.get_fps():.2f} fps  ·  {p.get_rate()}×\nLocal video · libVLC  {self.facts.get('codec', '')}  {self.facts.get('range', '')}",
         )
 
+    def active_subtitle(self):
+        return (
+            self.captions.track
+            if self.captions.track is not None
+            else self.player.video_get_spu()
+        )
+
+    def saved_style(self):
+        return tuple(
+            self.shell.prefs.value("caption" + key, default, type=int)
+            for key, default in [
+                ("Size", 16),
+                ("Colour", 16777215),
+                ("Bg", 0),
+                ("Margin", 0),
+            ]
+        )
+
     def style_dialog(self):
+        track = self.active_subtitle()
+        original = self.captions.track is None
+        player = self.player
+        if track >= 0:
+            self.captions.activate(track, self.external_subs.get(track))
         prefs = self.shell.prefs
         dlg = QDialog(self)
         dlg.setWindowTitle("Text subtitles")
@@ -637,9 +891,8 @@ class Cinema(QWidget):
             preview.setStyleSheet(
                 f"color: #{colour:06x}; font-size:{320 // size.currentData()}px;background:rgba(0,0,0,{opacity});"
             )
-            note.setText(
-                f"Bottom margin · {margin.value()} px · Applies from next video"
-            )
+            self.caption_style = (size.currentData(), colour, opacity, margin.value())
+            note.setText(f"Bottom margin · {margin.value()} px · Live text subtitles")
 
         for widget in (size, style):
             layout.addWidget(widget)
@@ -655,7 +908,9 @@ class Cinema(QWidget):
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
         layout.addWidget(buttons)
+        dlg.move(self.mapToGlobal(self.rect().topLeft()) + QPoint(36, 64))
         if dlg.exec():
+            prefs.setValue("styledCaptions", True)
             colour, opacity = style.currentData()
             for key, value in {
                 "Size": size.currentData(),
@@ -664,12 +919,19 @@ class Cinema(QWidget):
                 "Margin": margin.value(),
             }.items():
                 prefs.setValue("caption" + key, value)
+        else:
+            self.caption_style = self.saved_style()
+            if original and player is self.player and self.captions.track == track:
+                self.captions.reset()
+                player.video_set_spu(track)
         dlg.deleteLater()
 
     def delay(self, kind):
         p = self.player
         audio = kind == "audio"
         current = p.audio_get_delay() if audio else p.video_get_spu_delay()
+        if not audio and self.captions.cues:
+            current = self.captions.delay
         ms, ok = QInputDialog.getInt(
             self,
             "Synchronization",
@@ -680,14 +942,30 @@ class Cinema(QWidget):
             50,
         )
         if ok and p is self.player:
-            (p.audio_set_delay if audio else p.video_set_spu_delay)(ms * 1000)
+            if not audio and self.captions.cues:
+                self.captions.delay = ms * 1000
+            else:
+                (p.audio_set_delay if audio else p.video_set_spu_delay)(ms * 1000)
 
     def subtitle(self):
         name, _ = QFileDialog.getOpenFileName(
             self, "Open subtitles", "", "Subtitles (*.srt *.ass *.vtt *.sub *.ssa)"
         )
         if name and self.player:
-            self.player.video_set_subtitle_file(name)
+            p = self.player
+            before = set(i for i, _ in self.tracks("sub"))
+            self.captions.reset()
+            p.video_set_subtitle_file(name)
+
+            def loaded():
+                if self.player is p:
+                    for i, _ in self.tracks("sub"):
+                        if i not in before:
+                            self.external_subs[i] = name
+                            if p.video_get_spu() == i:
+                                self.captions.activate(i, name)
+
+            QTimer.singleShot(450, loaded)
 
     def adjacent(self, direction):
         if direction == 1 and self.item and self.item.get("queue"):
@@ -722,26 +1000,22 @@ class Cinema(QWidget):
             except Exception:
                 self.facts = {}
             self.inspection = None
-        labels = {
-            "intro",
-            "opening",
-            "opening credits",
-            "recap",
-            "end credits",
-            "outro",
-        }
         self.marker = next(
             (
                 m
-                for m in self.facts.get("markers", [])
-                if m[2] in labels and m[0] <= self.position < m[1] <= self.duration
+                for m in self.segments
+                if m[0] <= self.position < m[1] <= self.duration + 1000
             ),
             None,
         )
         if not self.marker or self.marker == self.last_marker:
             self.skip_marker.hide()
             return
-        if self.shell.prefs.value("binge", False, type=bool):
+        if (
+            self.marker[3] == "chapter"
+            and self.player.is_playing()
+            and self.shell.prefs.value("binge", False, type=bool)
+        ):
             self.skip_segment()
             return
         self.skip_marker.setText("Skip " + self.marker[2] + "  ›")
@@ -757,6 +1031,7 @@ class Cinema(QWidget):
 
         p = self.player
         state = p.get_state()
+        self.update_diagnostics()
         now = time.monotonic()
         if self.pointer != QCursor.pos():
             self.pointer = QCursor.pos()
@@ -770,6 +1045,7 @@ class Cinema(QWidget):
                 or self.top.underMouse()
                 or self.bottom.underMouse()
                 or now < self.show_until
+                or self.timeline.underMouse()
                 or self.timeline.isSliderDown()
             )
         )
@@ -784,6 +1060,12 @@ class Cinema(QWidget):
                     self.item["kind"] != "episode" or not self.item["auto"]
                 ):
                     self.finish()
+                    return
+                if self.item["kind"] == "episode" and self.shell.prefs.value(
+                    "instantNext", False, type=bool
+                ):
+                    self.deadline = now
+                    self.adjacent(1)
                     return
                 self.deadline = now + (
                     min(120, int(self.item["countdown"]))
@@ -811,6 +1093,16 @@ class Cinema(QWidget):
                     if label == self.shell.prefs.value(self.series_key + kind):
                         self.track(kind, number, label)
                         break
+            if self.restore:
+                rate, paused, self.muted, ratio, delay = self.restore
+                self.restore = None
+                p.set_rate(rate)
+                p.audio_set_delay(delay)
+                p.audio_set_mute(self.muted)
+                self.mute_button.setText("Unmute" if self.muted else "Mute")
+                self.aspect(ratio)
+                if paused:
+                    p.set_pause(1)
         self.duration = max(0, p.get_length())
         self.position = max(0, p.get_time())
         self.update_marker()
@@ -848,22 +1140,33 @@ class Cinema(QWidget):
                 continue
         self.shell.warning.emit("Playback progress could not be saved.")
 
-    def stop(self):
+    def stop(self, reuse=False):
+        self.captions.reset()
+        self.diagnostics.hide()
+        for prepared in self.prepared.values():
+            prepared.release()
+        self.prepared.clear()
         self.skip_marker.hide()
         self.marker = None
         self.timer.stop()
         self.dismiss()
-        self.preview.hide()
-        self.preview_timer.stop()
+        self.hide_preview()
+        self.segment_timer.stop()
+        if self.segment_request:
+            reply, self.segment_request = self.segment_request, None
+            reply.abort()
         if self.pip:
             self.mini()
         if self.player:
             self.persist()
+            import vlc
+
+            self.events.event_detach(vlc.EventType.MediaPlayerBuffering)
             self.player.stop()
             self.player.release()
             self.player = None
             self.video.frame = None
-        if self.engine:
+        if self.engine and not reuse:
             self.engine.release()
             self.engine = None
         self.item = None
