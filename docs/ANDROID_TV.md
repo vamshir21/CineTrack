@@ -36,8 +36,12 @@ Open a series from the library. Select a season, move down to the episode list a
 
 ## Tune playback
 
-- **Audio & subtitles** lists tracks present in the file. Choose **Off** to disable subtitles. Text size and caption background can be adjusted here.
+- **Audio & subtitles** lists tracks present in the file. Choose **Off** to disable subtitles. Change the size, colour, background or vertical position of text captions during playback.
 - **Playback options** offers quality, speed, Fit, Zoom and Stretch. A lower resolution can reduce network traffic but increases work on the server. Image-based subtitles may be unavailable during transcoding.
+- Press **Left** or **Right** to seek ten seconds and preview a frame. In **Playback options**, choose **Previous** or **Next** to switch episodes. CineTrack prepares adjacent track lists in advance. With autoplay enabled, **Next episode without countdown** starts the next episode as soon as this one ends. Network and decoder startup can still take time.
+- **Playback options → Diagnostics** shows direct or server playback, video format, audio channels, buffer duration, rebuffer events and dropped frames.
+- Choose **Auto** for normal playback. **Stereo**, **5.1** and **Normalize** request a server MP4 stream. A 5.1 mix requires a source with at least six channels and compatible output hardware. Other sources stay stereo in this mode.
+- When a skip prompt appears, press **OK** to skip that section. **Auto-skip chapters** applies only to explicitly named chapters. Repeated opening music and likely credit rolls can also trigger optional prompts. Detection depends on the media and the server’s FFmpeg build.
 - **Settings → Playback** controls startup sound, autoplay and playback defaults. The startup sound is enabled by default.
 - **Settings → Connection** lets you switch profiles or servers and refresh the library.
 

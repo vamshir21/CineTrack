@@ -23,16 +23,21 @@ Choose **Settings → Playback → Auto** to use the integrated libVLC player. T
 | Up / Down, M | Adjust volume or mute |
 | A / S | Select audio or subtitles, adjust sync or load a subtitle file |
 | C | Open chapters if the file has them |
+| D | Toggle live diagnostics for resolution, frame rate, dropped frames, input rate and buffering |
 | N / P | Next or previous episode |
 | F / F11 | Toggle full screen |
 | Esc | Leave mini-player or return to browsing |
 | ? | Show player shortcuts |
 
-Use **Options** for speed, aspect ratio and video information. **Mini** shrinks the window. Double-click the video to restore it. Always-on-top behavior depends on the window manager. Text styling applies to the next video. Embedded image subtitles may ignore text preferences.
+Use **Options** for speed, aspect ratio and video information. **Mini** shrinks the window. Double-click the video to restore it. Always-on-top behavior depends on the window manager.
 
-Scroll on the video to adjust volume. Press **.** to step one frame. **Options** includes a sleep timer and optional automatic skipping of labelled intros, recaps and credits. Unlabelled sections play normally. After a break of at least 30 minutes, resume includes eight seconds of context.
+Scroll on the video to adjust volume. Press **.** to step one frame. **Options** includes a sleep timer and optional automatic skipping of labelled intros, recaps and credits. For unlabelled episodes, CineTrack looks for repeated opening music in another episode of the same season when FFmpeg supports Chromaprint. It also looks for changing light text on dark backgrounds near the end of a video. These estimates only show a skip button. Automatic skipping applies exclusively to named chapters. After a break of at least 30 minutes, resume includes eight seconds of context.
 
-Choose **Audio** for Dialogue or Night equalization. Volume normalization and changes made in **Subtitles → Subtitle appearance** take effect when you next open a video.
+Hover over the timeline, drag it or seek with the arrow keys to preview a frame. Frames are sampled every two seconds. **Previous** and **Next** use locally prepared episode files where available. With autoplay enabled, choose **Options → Next episode without countdown** to continue immediately at the end.
+
+Open **Subtitles → Subtitle appearance** to preview text size, colour, background and bottom margin during playback. Save to keep your changes. Bitmap captions and tracks that cannot be converted retain VLC rendering.
+
+Choose **Audio** for Dialogue or Night equalization. Turn on **Normalize volume** for the next video, or reopen **Audio → Apply audio now** to reload at the current position. **Speaker output** offers automatic output for compatible surround systems, stereo, a Dolby Surround mix and headphones. Changing the output briefly reloads playback.
 
 For custom title art, put a PNG under 1.5 MB alongside the movie, for example `Arrival.logo.png` for `Arrival.mkv`. A folder-wide `logo.png` also works. **Settings** offers optional muted YouTube previews for matched titles. These require internet access and are disabled by default.
 
