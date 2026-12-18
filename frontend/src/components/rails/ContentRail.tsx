@@ -77,7 +77,7 @@ export const ContentRail: React.FC<ContentRailProps> = ({
   const isRailElevated = isRailHovered || hoveredIdx !== null;
 
   const handleCardMouseEnter = (index: number) => {
-    if (window.innerWidth < 640) return;
+    if (window.innerWidth < 640 || document.documentElement.classList.contains('cinema')) return;
     if (!hoverEnabled) return;
     if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
     hoverTimeoutRef.current = setTimeout(() => {

@@ -1,3 +1,4 @@
+import {desktop} from '../../desktop/host'
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Keyboard } from 'lucide-react';
@@ -11,10 +12,16 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ 
   if (!isOpen) return null;
 
   const shortcuts = [
+    ...(desktop ? [
+      {key:'Ctrl K',desc:'Quick actions and search'},
+      {key:'← / →',desc:'Seek 10 seconds · Shift for 60'},
+      {key:'A / S / C',desc:'Audio, subtitles and chapters in the integrated player'},
+      {key:'N / P',desc:'Next or previous episode'}
+    ] : []),
     { key: 'Space', desc: 'Toggle Play / Pause during active playback' },
     { key: 'F', desc: 'Toggle Fullscreen desktop window' },
     { key: 'M', desc: 'Mute / Unmute active audio' },
-    { key: '/ or Ctrl+K', desc: 'Focus Quick Search' },
+    { key: desktop ? '/' : '/ or Ctrl+K', desc: 'Focus Quick Search' },
     { key: 'S', desc: 'Surprise Me (Play Something)' },
     { key: 'Esc', desc: 'Close any active modal or detail view' },
     { key: '?', desc: 'Open this Keyboard Shortcuts cheat sheet' },

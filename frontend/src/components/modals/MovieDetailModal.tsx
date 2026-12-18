@@ -1,3 +1,5 @@
+import {desktop} from '../../desktop/host'
+import {streamApi} from '../../api/stream'
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Play, Plus, Check, Clock, Sparkles, Trash2, CheckCircle2, Film } from 'lucide-react';
@@ -34,6 +36,8 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
   onSelectMovie,
 }) => {
   const queryClient = useQueryClient();
+  const [ratingRevision, setRatingRevision] = useState(0);
+  const ratingKey = 'cineRating.'+localStorage.cinetrack_profile_id+'.movie.'+movie?.id;
   const { activeProfile } = useProfileStore();
   const [showMatchModal, setShowMatchModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -124,6 +128,8 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
     onClose();
   };
 
+  const {data:tracks}=useQuery({queryKey:['desktopTracks',movie?.id],queryFn:()=>streamApi.getTracks('movie',movie!.id),enabled:desktop && !!movie})
+  const info=tracks?.media_info
   if (!movie) return null;
 
   const backdrop = movie.backdrop_path || movie.poster_path;
@@ -134,7 +140,7 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex justify-center p-0 md:p-6 sm:p-4">
+      <div style={desktop?{padding:0}:undefined} className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex justify-center p-0 md:p-6 sm:p-4">
         {/* Backdrop dismiss */}
         <div className="fixed inset-0" onClick={onClose} />
 
@@ -143,7 +149,7 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           transition={{ duration: 0.25 }}
-          className="relative w-full max-w-4xl bg-[#181818] text-white rounded-t-2xl sm:rounded-xl overflow-hidden shadow-2xl z-10 my-auto flex flex-col min-h-[80vh] sm:min-h-[85vh] max-h-[92vh]"
+          className="cine-detail relative w-full max-w-4xl bg-[#181818] text-white rounded-t-2xl sm:rounded-xl overflow-hidden shadow-2xl z-10 my-auto flex flex-col min-h-[80vh] sm:min-h-[85vh] max-h-[92vh]"
         >
           {/* Close button */}
           <button
@@ -288,9 +294,18 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
                 {genres && <span className="text-neutral-400">{genres}</span>}
               </div>
 
+              {desktop && <div className="tools">
+                <span className="text-xs text-neutral-300">Your rating</span>
+                {[1,2,3,4,5].map(n=><button key={n} title={n+' of 5'} aria-label={n+' of 5'} aria-pressed={Number(localStorage[ratingKey])===n}
+                  onClick={()=>{if(Number(localStorage[ratingKey])===n)localStorage.removeItem(ratingKey);else localStorage[ratingKey]=n;setRatingRevision(ratingRevision+1)}}>
+                  {Number(localStorage[ratingKey])>=n?'★':'☆'}
+                </button>)}
+              </div>}
               {/* Media Quality & Specs Badges */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="border border-neutral-600 text-neutral-300 text-[10px] px-2 py-0.5 rounded font-mono font-bold tracking-wider">
+                {desktop ? <div className="text-sm text-neutral-300">{info?.width?
+                  [info.width+' × '+info.height,info.video_codec?.toUpperCase(),...tracks!.audio_tracks.map(a=>a.label),tracks!.subtitle_tracks.length-1+' subtitle tracks'].join(' · ')
+                  : 'Video details unavailable'}</div> : <><span className="border border-neutral-600 text-neutral-300 text-[10px] px-2 py-0.5 rounded font-mono font-bold tracking-wider">
                   {specs.resolution}
                 </span>
                 {specs.hdr && (
@@ -303,7 +318,7 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
                 </span>
                 <span className="bg-neutral-800 border border-neutral-700 text-neutral-400 text-[10px] px-2 py-0.5 rounded font-mono">
                   {specs.container}
-                </span>
+                </span></>}
 
                 {/* Audio Languages */}
                 {movie.languages && movie.languages.length > 0 && (

@@ -1,3 +1,4 @@
+import {desktop} from '../../desktop/host'
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -40,7 +41,7 @@ export const VibeSelector: React.FC<VibeSelectorProps> = ({
     staleTime: 1000 * 60 * 5,
   });
 
-  if (isLoading || !vibes || vibes.length === 0) {
+  if (isLoading || !vibes || vibes.length === 0 || (desktop && !vibes.some(v=>v.count>0))) {
     return null;
   }
 
@@ -79,7 +80,7 @@ export const VibeSelector: React.FC<VibeSelectorProps> = ({
 
       {/* Vibe Cards Grid / Carousel */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
-        {vibes.map((vibe) => {
+        {vibes.filter(v=>!desktop || v.count>0).map((vibe) => {
           const isSelected = selectedVibeKey === vibe.key;
 
           return (

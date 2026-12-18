@@ -1,3 +1,6 @@
+import { desktop, remaining } from '../../desktop/host';
+import {Spotlight,TitleArt,tint} from '../../desktop/Spotlight'
+import {getBackdropUrl} from '../../utils/imageUtils'
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Info, ChevronLeft, ChevronRight, Shuffle } from 'lucide-react';
@@ -49,7 +52,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   useEffect(() => {
     if (items.length <= 1) return;
     const interval = setInterval(() => {
-      if (isHeroHoveredRef.current) return;
+      if (isHeroHoveredRef.current || (desktop && (document.hidden || document.documentElement.classList.contains('quiet') || document.activeElement?.closest('.hero-container')))) return;
       setCurrentIndex((prev) => (prev + 1) % items.length);
     }, 8000);
     return () => clearInterval(interval);
@@ -63,8 +66,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             Welcome to CineTrack
           </h1>
           <p className="text-neutral-300 text-base leading-relaxed">
-            Your personal local media streaming powerhouse. Add media folders in Settings to populate your Netflix-style library with automatic TMDB metadata and artwork.
+            {desktop ? 'Choose a folder of movies or shows. Your files stay where they are.' : 'Add media folders in Settings to populate your library with automatic TMDB metadata and artwork.'}
           </p>
+          {desktop && <a className="action primary inline-block mt-5" href="/settings#folders">Set up your library →</a>}
         </div>
       </div>
     );
@@ -107,6 +111,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   return (
     <div
+      onLoadCapture={desktop?tint:undefined}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className="hero-container relative w-full h-[62vh] sm:h-[70vh] min-h-[440px] sm:min-h-[520px] max-h-[750px] overflow-hidden select-none bg-[#141414]"
@@ -123,12 +128,13 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             className="absolute inset-0"
           >
             <ImageWithFallback
-              src={backdrop}
+              src={desktop?getBackdropUrl(backdrop)||undefined:backdrop}
               alt={currentItem.title}
               className="w-full h-full object-cover object-center"
             />
           </motion.div>
         </AnimatePresence>
+        {desktop && <Spotlight key={String(isCurrentMovie)+currentItem.id} item={currentItem}/>}
       </div>
 
       {/* Netflix Cinematic Gradient Overlays */}
@@ -140,7 +146,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       <div className="absolute inset-x-0 top-0 h-24 sm:h-28 bg-gradient-to-b from-[#141414]/80 to-transparent z-10 pointer-events-none" />
 
       {/* Featured Content Details */}
-      <div className="absolute inset-0 z-20 flex flex-col justify-end px-4 sm:px-8 md:px-16 pb-20 sm:pb-28 md:pb-36 max-w-2xl">
+      <div className="hero-copy absolute inset-0 z-20 flex flex-col justify-end px-4 sm:px-8 md:px-16 pb-20 sm:pb-28 md:pb-36 max-w-2xl">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentItem.id}
@@ -155,7 +161,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               {/* Row 1: Featured, Year, Seasons, Languages, Genre */}
               <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs md:text-sm font-semibold tracking-wide text-neutral-300">
                 <span className="bg-netflix text-white font-bold px-2 py-0.5 rounded text-[11px] sm:text-xs shadow-md">
-                  FEATURED
+                  {desktop?(isCurrentMovie?"FEATURE FILM":"SERIES SPOTLIGHT"):"FEATURED"}
                 </span>
                 {year && <span>{year}</span>}
                 {seriesItem?.number_of_seasons && (
@@ -194,7 +200,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
             {/* Title */}
             <h1 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-white tracking-tight drop-shadow-md line-clamp-2">
-              {currentItem.title}
+              {desktop?<TitleArt item={currentItem} key={String(isCurrentMovie)+currentItem.id}/>:currentItem.title}
             </h1>
 
             {/* Overview */}
@@ -211,7 +217,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 className="flex items-center gap-2 bg-white text-black font-bold px-4 sm:px-6 py-2 sm:py-2.5 rounded hover:bg-neutral-200 transition-colors shadow-lg active:scale-95 text-xs sm:text-sm"
               >
                 <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-black text-black" />
-                <span className="text-black">Play</span>
+                <span className="text-black">{desktop ? (isCurrentMovie ? remaining(currentItem.progress) ? 'Resume · '+remaining(currentItem.progress) : 'Play movie' : 'Episodes') : 'Play'}</span>
               </button>
               <button
                 onClick={() => onMoreInfo(currentItem)}

@@ -1,3 +1,4 @@
+import {desktop} from '../../desktop/host'
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Play, Plus, Check, Clock, Sparkles, Trash2, CheckCircle2, CheckCheck, Film } from 'lucide-react';
@@ -207,7 +208,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex justify-center p-0 md:p-6 sm:p-4">
+      <div style={desktop?{padding:0}:undefined} className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex justify-center p-0 md:p-6 sm:p-4">
         {/* Backdrop dismiss */}
         <div className="fixed inset-0" onClick={onClose} />
 
@@ -216,7 +217,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           transition={{ duration: 0.25 }}
-          className="relative w-full max-w-4xl bg-[#181818] text-white rounded-t-2xl sm:rounded-xl overflow-hidden shadow-2xl z-10 my-auto min-h-[80vh] sm:min-h-[85vh] max-h-[92vh] flex flex-col"
+          className="cine-detail relative w-full max-w-4xl bg-[#181818] text-white rounded-t-2xl sm:rounded-xl overflow-hidden shadow-2xl z-10 my-auto min-h-[80vh] sm:min-h-[85vh] max-h-[92vh] flex flex-col"
         >
           {/* Close button */}
           <button
@@ -482,8 +483,8 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
                         {/* Thumbnail */}
                         <div className="relative w-24 sm:w-36 aspect-video shrink-0 rounded overflow-hidden bg-neutral-900">
                           <ImageWithFallback
-                            src={ep.still_path || backdrop}
-                            alt={ep.title}
+                            src={desktop && localStorage.cineSpoilers==='hide' && !ep.progress?.completed ? backdrop : ep.still_path || backdrop}
+                            alt={desktop && localStorage.cineSpoilers==='hide' ? 'Episode' : ep.title}
                             className="w-full h-full object-cover"
                           />
                           <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 transition-colors flex items-center justify-center">
@@ -508,7 +509,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-netflix transition-colors truncate">
-                              {ep.title || `Episode ${ep.episode_number}`}
+                              {desktop && localStorage.cineSpoilers==='hide' && !ep.progress?.completed ? 'Episode '+ep.episode_number : ep.title || `Episode ${ep.episode_number}`}
                             </h4>
                             <div className="flex items-center gap-2 shrink-0">
                               {ep.runtime && (
@@ -552,7 +553,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
                             </div>
                           </div>
                           <p className="text-xs sm:text-sm text-neutral-400 line-clamp-2 mt-1 leading-relaxed">
-                            {ep.overview || 'No episode description available.'}
+                            {desktop && localStorage.cineSpoilers==='hide' && !ep.progress?.completed ? 'Description hidden until you finish the episode.' : ep.overview || 'No episode description available.'}
                           </p>
                         </div>
                       </div>

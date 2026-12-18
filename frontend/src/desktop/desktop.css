@@ -1,0 +1,298 @@
+.desktop {
+  --accent: #ee2549;
+  --panel: #16171e;
+  --edge: #ffffff1a;
+  --muted: #a6a9b7;
+  font-family: Inter, 'Ubuntu Sans', system-ui, sans-serif;
+  scroll-padding-top: 90px;
+}
+.desktop.dark body,
+.desktop.dark .bg-background,
+.desktop.dark [class~='bg-[#141414]'] {
+  background-color: #090a0e;
+}
+.desktop.cinema [data-card]:focus {
+  outline: 4px solid white;
+  outline-offset: -5px;
+}
+.desktop.cinema [data-card] p {
+  font-size: 15px;
+}
+.desktop.cinema .cine-nav a {
+  font-size: 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desktop:not(.quiet) .cine-brand {
+    animation: cine-enter 0.75s ease-out both;
+  }
+  @keyframes cine-enter {
+    from {
+      opacity: 0;
+      letter-spacing: 0.12em;
+      filter: blur(5px);
+    }
+    to {
+      opacity: 1;
+      letter-spacing: -0.025em;
+      filter: none;
+    }
+  }
+}
+.desktop .cine-nav {
+  gap: clamp(10px, 1.5vw, 26px);
+  white-space: nowrap;
+}
+.desktop .cine-nav a {
+  font-size: clamp(12px, 1vw, 15px);
+  padding: 10px 0;
+  position: relative;
+}
+.desktop .cine-nav a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 20% 0;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 8px;
+}
+.desktop .hero-container {
+  height: clamp(450px, 63vh, 735px);
+  min-height: 0;
+}
+.desktop.dark .hero-container > .bg-gradient-to-r {
+  background: linear-gradient(90deg, #090a0ef5, #090a0e99 55%, transparent);
+}
+.desktop.dark .hero-container > .bg-gradient-to-t {
+  background: linear-gradient(0deg, #090a0e, transparent);
+}
+.desktop .hero-copy {
+  padding: 70px 0 105px 4vw;
+  max-width: min(680px, 56vw);
+}
+.desktop .hero-copy h1 {
+  font-size: clamp(32px, 4vw, 68px);
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+}
+.desktop .hero-copy button {
+  border-radius: 10px;
+  min-height: 42px;
+}
+.desktop .hero-copy p {
+  -webkit-line-clamp: 2;
+}
+.desktop [data-card] {
+  border-radius: 10px;
+  box-shadow: 0 4px 12px #0002;
+}
+.desktop :focus-visible {
+  outline: 3px solid #ff4664;
+  outline-offset: 3px;
+}
+.desktop .studio {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  padding: 20px;
+  color: white;
+}
+.desktop .tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.desktop .tools :is(button, select, input:not([type='range']), a),
+.desktop .action {
+  background: #242631;
+  color: #f5f6fb;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-size: 13px;
+  padding: 9px 13px;
+  font-weight: 600;
+  transition: background 0.18s;
+}
+.desktop .tools :is(button, a):hover,
+.desktop .action:hover {
+  background: #383b49;
+}
+.desktop .tools [aria-pressed='true'],
+.desktop .action.primary {
+  background: #d80830;
+  color: white;
+}
+.desktop .tools input {
+  accent-color: var(--accent);
+}
+.desktop .eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ff5974;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+.desktop .quiet-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.desktop .metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 14px;
+}
+.desktop .metrics strong {
+  display: block;
+  font-size: 24px;
+  letter-spacing: -0.04em;
+  margin-top: 6px;
+}
+.desktop.quiet * {
+  animation-duration: 0s !important;
+  transition: none !important;
+}
+@media (max-width: 1200px) {
+  .desktop nav.fixed {
+    padding-inline: 20px;
+  }
+  .desktop .cine-nav {
+    gap: 13px;
+  }
+  .desktop .cine-brand {
+    display: none;
+  }
+  .desktop nav button[title^='Stream on'] span {
+    display: none;
+  }
+  .desktop nav.fixed > div:last-child {
+    gap: 10px;
+  }
+  .desktop .cine-nav a[href='/upcoming'] {
+    display: none;
+  }
+  .desktop nav form input {
+    max-width: 110px;
+  }
+}
+@media (max-height: 720px) {
+  .desktop .hero-copy h1 {
+    font-size: 36px;
+  }
+  .desktop .hero-copy {
+    padding-bottom: 85px;
+  }
+  .desktop .hero-copy p {
+    -webkit-line-clamp: 1;
+  }
+}
+.desktop .hero-container {
+  --scene: 125 20 54;
+  isolation: isolate;
+}
+.desktop.dark .hero-container > .bg-gradient-to-r {
+  background:
+    radial-gradient(ellipse at 15% 85%, rgb(var(--scene) / 0.24), transparent 66%),
+    linear-gradient(90deg, #07080cf7, #07080cb8 45%, transparent);
+}
+.desktop .hero-copy .bg-netflix {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  color: #fff;
+  letter-spacing: 0.19em;
+  font-size: 11px;
+  border-left: 3px solid #ff234d;
+  padding-left: 11px;
+}
+.desktop .hero-copy button.bg-white {
+  background: #fbfbff;
+  box-shadow: 0 4px 24px #0004;
+}
+.desktop .hero-copy button:hover {
+  transform: translateY(-2px);
+}
+.desktop .cine-title {
+  display: block;
+  object-fit: contain;
+  object-position: left center;
+  max-height: clamp(70px, 13vh, 140px);
+  max-width: 90%;
+  filter: drop-shadow(0 4px 14px #0007);
+}
+.desktop .cine-detail {
+  max-width: none;
+  max-height: none;
+  height: 100dvh;
+  border-radius: 0;
+  background: #0d0e14;
+}
+.desktop .cine-detail > .shrink-0 {
+  height: clamp(275px, 52vh, 640px);
+}
+.desktop .cine-detail > .overflow-y-auto {
+  padding: 24px 6vw 80px;
+}
+.desktop .cine-detail > .shrink-0 img {
+  object-position: center 34%;
+}
+.desktop .cine-load {
+  padding: 22vh 4vw 0;
+  display: grid;
+  gap: 18px;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at top right, #2a1926, #090a0e 66%);
+}
+.desktop .cine-load > div:not(.eyebrow, .flex),
+.desktop .cine-load .flex > div {
+  border-radius: 12px;
+  background: linear-gradient(105deg, #181922, #252734, #181922);
+  background-size: 220% 100%;
+  animation: library-loading 1.5s linear infinite;
+}
+@keyframes library-loading {
+  to {
+    background-position: -220% 0;
+  }
+}
+.desktop:not(.quiet) [data-card] img {
+  transition: transform 0.32s ease;
+}
+.desktop:not(.quiet) [data-card]:hover img {
+  transform: scale(1.045);
+}
+.desktop [data-card]:focus-visible {
+  outline-offset: -4px;
+  outline: 3px solid white;
+}
+.desktop [data-card] .card-title-overlay {
+  padding: 30px 14px 14px;
+}
+.desktop [data-card] .card-title-overlay p:first-child {
+  font-size: 14px;
+}
+@media (max-height: 670px) {
+  .desktop .hero-copy {
+    max-width: 67vw;
+  }
+  .desktop .hero-copy h1 {
+    font-size: 32px;
+  }
+}
+.desktop .recap {
+  color: white;
+  padding: 38px;
+  border-radius: 20px;
+  background: radial-gradient(ellipse at top right, #a20b3b, #21162d 50%, #0b0c14);
+  background-position: center;
+  background-size: cover;
+  border: 1px solid #ffffff20;
+}
+.desktop .tools button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (max-width: 1380px) {
+  .desktop .cine-nav a[href='/upcoming'] {
+    display: none;
+  }
+}

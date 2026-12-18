@@ -1,3 +1,4 @@
+import { desktop, remaining } from '../../desktop/host';
 import React, { useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Plus, Check, ThumbsUp, ChevronDown, X } from 'lucide-react';
@@ -105,7 +106,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     queryKey: ['watchlist-check', mediaType, item.id],
     queryFn: () => watchlistApi.checkWatchlist(mediaType, item.id),
     staleTime: 1000 * 60 * 5,
-    enabled: !isEpisode,
+    enabled: !isEpisode && (!desktop || isExpanded),
   });
   const inWatchlist = !!watchlistData?.in_watchlist;
 
@@ -151,6 +152,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   const hoverDelay = Number(settings?.hover_delay_ms) || 500;
 
   const handleMouseEnter = () => {
+    if (desktop && document.documentElement.classList.contains('cinema')) return;
     if (isMobileScreen) return;
     updateCardWidth();
     if (isControlledHover) {
@@ -224,7 +226,21 @@ export const MediaCard: React.FC<MediaCardProps> = ({
     >
       {/* 1. Base Card Slot */}
       <div
-        onClick={onClick}
+        {...(desktop ? {
+          'data-card': true, tabIndex:0, role:'button','aria-label':displayTitle,
+          onKeyDown:(event:React.KeyboardEvent) => {
+            if(event.target !== event.currentTarget || !['Enter',' '].includes(event.key)) return
+            event.preventDefault()
+            event.stopPropagation()
+            if(event.key===' ' || isContinueWatching) onPlay?.()
+            else onClick?.()
+          },
+          onContextMenu:(event:React.MouseEvent)=>{
+            event.preventDefault()
+            window.dispatchEvent(new CustomEvent('cine-card',{detail:{item,onPlay,onClick}}))
+          }
+        } : {})}
+        onClick={desktop && isContinueWatching ? onPlay : onClick}
         className={`w-full h-full rounded-md overflow-hidden bg-[#1f1f1f] cursor-pointer transition-all duration-200 relative group/card ${
           isExpanded ? 'opacity-30' : 'opacity-100'
         }`}
@@ -277,6 +293,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         {/* Title overlay on the card */}
         <div className="card-title-overlay absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/95 via-black/60 to-transparent pointer-events-none">
           <p className="text-white text-xs font-bold truncate drop-shadow">{displayTitle}</p>
+          {desktop && isContinueWatching && remaining(item.progress) && <p className="text-xs text-neutral-200">{remaining(item.progress)}</p>}
           {displaySubtitle && (
             <p className="text-[10px] text-neutral-300 truncate font-medium">{displaySubtitle}</p>
           )}

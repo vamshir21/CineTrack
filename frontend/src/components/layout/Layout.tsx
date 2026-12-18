@@ -1,3 +1,5 @@
+import { desktop, host } from '../../desktop/host'
+import { DesktopTools } from '../../desktop/DesktopTools'
 import { useState, useEffect } from 'react';
 import { Outlet, useNavigate, NavLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -47,8 +49,9 @@ export function Layout() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't intercept shortcuts when browser player is open
-      if (isBrowserPlayerOpen) return;
+      if (isBrowserPlayerOpen || (desktop && (e.defaultPrevented || document.querySelector('dialog[open]')))) return;
 
+      if (desktop && (e.ctrlKey || e.altKey || e.metaKey)) return
       const activeTag = (document.activeElement as HTMLElement)?.tagName;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag)) {
         if (e.key === 'Escape') {
@@ -59,12 +62,14 @@ export function Layout() {
 
       // Space: Toggle playback play/pause (host VLC)
       if (e.code === 'Space') {
+        if (desktop && (activeTag==='BUTTON' || localStorage.cinetrack_player_mode!=='vlc')) return
         e.preventDefault();
         playbackApi.toggle().catch(() => {});
       }
       // F: Toggle fullscreen
       else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
+        if (desktop) {host('fullscreen');return}
         if (!document.fullscreenElement) {
           document.documentElement.requestFullscreen().catch(() => {});
         } else {
@@ -100,6 +105,7 @@ export function Layout() {
 
   return (
     <div className="min-h-screen bg-background text-white">
+      {desktop && <DesktopTools />}
       <Navbar
         onOpenPlaySomething={() => setIsPlaySomethingOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
@@ -215,7 +221,7 @@ export function Layout() {
       />
 
       {/* Host VLC Player Controller & Next Episode Timer Overlay (only when VLC active) */}
-      <PlayerOverlay />
+      {(!desktop || localStorage.cinetrack_player_mode === 'vlc') && <PlayerOverlay />}
 
       {/* Play Something (Shuffle) Modal */}
       <PlaySomethingModal
