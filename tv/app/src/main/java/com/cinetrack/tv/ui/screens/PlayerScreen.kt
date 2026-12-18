@@ -1,6 +1,10 @@
 package com.cinetrack.tv.ui.screens
 
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import com.cinetrack.tv.data.PlaybackLink
+import org.json.JSONObject
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -508,6 +512,49 @@ fun PlayerScreen(
             exoPlayer.play()
         } else if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play()
         hudInteractionTick++
+    }
+
+    val remoteCommand by rememberUpdatedState<(String, Long) -> Unit> { action, seconds ->
+        when (action) {
+            "pause" -> exoPlayer.pause()
+            "resume" -> if (!exoPlayer.playWhenReady || exoPlayer.playbackState == Player.STATE_ENDED) togglePlayPause()
+            "stop" -> {
+                upNextCountdown = null
+                exoPlayer.pause()
+                onExit()
+            }
+            "forward" -> seekDelta(10_000L)
+            "back" -> seekDelta(-10_000L)
+            "seek" -> if (seconds in 0L..604800L) {
+                upNextCountdown = null
+                seekToMs(seconds * 1000L)
+            }
+        }
+    }
+    LaunchedEffect(exoPlayer, api.baseUrl) {
+        val name = runCatching { Settings.Global.getString(context.contentResolver, "device_name") }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        PlaybackLink.connect(api.baseUrl, snapshot = {
+            val format = exoPlayer.videoFormat
+            val hdr = when (format?.colorInfo?.colorTransfer) {
+                C.COLOR_TRANSFER_ST2084, C.COLOR_TRANSFER_HLG -> true
+                else -> false
+            }
+            val state = when {
+                exoPlayer.playerError != null -> "error"
+                exoPlayer.playbackState == Player.STATE_ENDED -> "ended"
+                !exoPlayer.playWhenReady -> "paused"
+                exoPlayer.isPlaying -> "playing"
+                else -> "buffering"
+            }
+            JSONObject().put("device", prefs.playerId).put("name", name.take(60))
+                .put("kind", mediaType).put("id", media.id).put("state", state)
+                .put("position", effectivePosNow.value / 1000.0)
+                .put("duration", totalDurationNow.value.coerceAtLeast(0L) / 1000.0)
+                .put("height", format?.height?.coerceAtLeast(0) ?: 0)
+                .put("width", format?.width?.coerceAtLeast(0) ?: 0)
+                .put("hdr", hdr).put("client", "tv")
+        }) { action, seconds -> remoteCommand(action, seconds) }
     }
 
     fun selectQuality(nextQuality: String) {

@@ -6,6 +6,12 @@ import com.cinetrack.tv.data.model.Profile
 class PrefsStore(context: Context) {
     private val prefs = context.getSharedPreferences("cinetrack_tv_prefs", Context.MODE_PRIVATE)
 
+    val playerId: String by lazy {
+        prefs.getString("player_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("player_id", it).apply()
+        }
+    }
+
     var serverUrl: String?
         get() = prefs.getString("server_url", null)
         set(value) {
