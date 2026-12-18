@@ -1,3 +1,4 @@
+import { usePlaybackLink } from '../../desktop/usePlaybackLink';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -1245,6 +1246,12 @@ export const BrowserPlayerModal: React.FC = () => {
     setIsScrubbing(false);
     setScrubPosition(null);
   };
+
+  usePlaybackLink(isOpen && activeMedia ? {
+    id: activeMedia.id, kind: activeMedia.mediaType,
+    position: effectiveCurrentTime, duration: effectiveDuration,
+    getVideo: () => videoRef.current, seek: seekToTime, stop: handleClose,
+  } : null);
 
   if (!isOpen || !activeMedia) return null;
 
