@@ -13,6 +13,10 @@ The TV app streams from the Ubuntu server. Both devices need access to the same 
 
 ![Featured row with the selected movie outlined in white](screenshots/android-tv-home.png)
 
+## Control playback from the laptop
+
+TV 3.3.0 adds playback control from CineTrack Desktop 5. Enable sharing on the laptop, start a movie or episode on TV, then open **Home server → Now playing** on the laptop. You can pause, resume, seek or stop that player. Use **Remote** to give each screen a recognizable name. Stopping a title returns the TV to browsing. Only enable sharing on a trusted network.
+
 ## Remote controls
 
 | Button | Home | Playing a title |
