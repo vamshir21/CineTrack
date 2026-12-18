@@ -1,3 +1,7 @@
+import {desktop} from '../desktop/host'
+import {LibraryTools,type View} from '../desktop/LibraryTools'
+import {empty,matches,type Catalog} from '../desktop/catalog'
+import {useLocation} from 'react-router-dom'
 import React, { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Film, Tv, HardDrive, Clock, CheckCircle2, Search, ArrowUpDown } from 'lucide-react';
@@ -14,6 +18,19 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner';
 export const LibraryPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'all' | 'movies' | 'series'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const {search} = useLocation()
+  const [filters,setFilters]=useState(empty)
+  const [catalog,setCatalog]=useState<Catalog>({})
+  const [view,setView]=useState<View>(()=>desktop && localStorage.cineView || 'poster')
+  const [width,setWidth]=useState(()=>desktop && Number(localStorage.cineWidth)||180)
+  const [limit,setLimit]=useState(72)
+  React.useEffect(()=>{
+    if(desktop){
+      setSearchQuery(new URLSearchParams(search).get('q')||'')
+      setFilters(empty)
+      setActiveTab('all')
+    }
+  },[search])
   const [sortBy, setSortBy] = useState<'recent' | 'rating' | 'title'>('recent');
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [selectedSeries, setSelectedSeries] = useState<TVSeries | null>(null);
@@ -50,7 +67,9 @@ export const LibraryPage: React.FC = () => {
 
   const filteredAndSortedItems = useMemo(() => {
     let result = [...items];
-    if (searchQuery.trim()) {
+    if (desktop) {
+      result=result.filter(item=>matches(item,filters,searchQuery,isMovie(item)?catalog[item.id]:undefined))
+    } else if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       result = result.filter((item) => item.title.toLowerCase().includes(q));
     }
@@ -62,7 +81,7 @@ export const LibraryPage: React.FC = () => {
       result.sort((a, b) => new Date(b.added_at).getTime() - new Date(a.added_at).getTime());
     }
     return result;
-  }, [items, searchQuery, sortBy]);
+  }, [items, searchQuery, sortBy, filters, catalog]);
 
   const handlePlayMedia = async (item: MediaItem) => {
     if (isMovie(item)) {
@@ -102,7 +121,7 @@ export const LibraryPage: React.FC = () => {
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-white tracking-wide">My Library</h1>
         <p className="text-xs text-neutral-400 mt-1">
-          High-performance local media storage & streaming center
+          {desktop?'Try “unwatched Telugu movies under two hours” or save a combination of filters.':'High-performance local media storage & streaming center'}
         </p>
       </div>
 
@@ -177,7 +196,7 @@ export const LibraryPage: React.FC = () => {
                 : 'text-neutral-400 hover:text-white'
             }`}
           >
-            All Titles ({items.length})
+            All Titles ({desktop?(movies?.length||0)+(seriesList?.length||0):items.length})
           </button>
           <button
             onClick={() => setActiveTab('movies')}
@@ -231,14 +250,26 @@ export const LibraryPage: React.FC = () => {
         </div>
       </div>
 
+      {desktop && <LibraryTools {...{filters,items,query:searchQuery,tab:activeTab,total:filteredAndSortedItems.length,view,width,setFilters,setCatalog}}
+        setView={v=>{setView(v);localStorage.cineView=v}} setWidth={w=>{setWidth(w);localStorage.cineWidth=w}}
+        load={s=>{setFilters(s.filters);setSearchQuery(s.query);setActiveTab(s.tab)}}
+        pick={()=>{if(filteredAndSortedItems.length)handleItemClick(filteredAndSortedItems[Math.floor(Math.random()*filteredAndSortedItems.length)])}} />}
       {/* Grid */}
       {filteredAndSortedItems.length > 0 ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 md:gap-6">
-          {filteredAndSortedItems.map((item) => (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 md:gap-6"
+          style={desktop?{gridTemplateColumns:view==='list'?'1fr':`repeat(auto-fill,minmax(${width}px,1fr))`,gap:view==='list'?6:16}:undefined}>
+          {filteredAndSortedItems.slice(0,desktop?limit:undefined).map((item) => desktop && view==='list' ?
+            <button key={(isMovie(item)?'m':'s')+item.id} className="studio text-left grid grid-cols-[2fr_1fr_1fr_1fr_1fr] gap-4 text-sm hover:brightness-125" onClick={()=>handleItemClick(item)}>
+              <strong className="truncate">{item.title}{isMovie(item)&&catalog[item.id]?.issue&&<small className="block truncate font-normal text-white/60" title={item.file_path}>{item.file_path}</small>}</strong>
+              <span>{isMovie(item)?item.release_date?.slice(0,4):item.episode_count+' episodes'}</span>
+              <span>{item.languages?.join(', ')}</span>
+              <span>{isMovie(item)&&(catalog[item.id]?.issue?<span className="text-amber-200">{catalog[item.id].issue}</span>:catalog[item.id]?.format)} {isMovie(item)&&item.file_size?(item.file_size/1073741824).toFixed(2)+' GB':''}</span>
+              <span>{item.progress?.completed?'Watched':item.progress?.position?'Watching':'Unwatched'}</span>
+            </button> : (
             <MediaCard
               key={`${item.id}-${isMovie(item) ? 'movie' : 'series'}`}
               item={item}
-              variant="poster"
+              variant={desktop && view==='backdrop'?'backdrop':'poster'}
               onClick={() => handleItemClick(item)}
               onPlay={() => handlePlayMedia(item)}
               fluidWidth={true}
@@ -248,14 +279,15 @@ export const LibraryPage: React.FC = () => {
       ) : (
         <div className="text-center py-24 text-neutral-500">
           <p className="text-lg font-semibold">
-            {searchQuery ? `No results matching "${searchQuery}"` : 'Your library is currently empty'}
+            {desktop && items.length ? 'No titles match these filters' : searchQuery ? `No results matching "${searchQuery}"` : 'Your library is currently empty'}
           </p>
           <p className="text-xs mt-1">
-            {searchQuery ? 'Try clearing your search term' : 'Add local media folders and run a scan in Settings.'}
+            {desktop && items.length ? 'Reset the filters or change the search.' : searchQuery ? 'Try clearing your search term' : 'Add local media folders and run a scan in Settings.'}
           </p>
         </div>
       )}
 
+      {desktop && filteredAndSortedItems.length>limit && <button className="action" onClick={()=>setLimit(limit+72)}>Load more · {filteredAndSortedItems.length-limit} remaining</button>}
       {/* Series Detail Modal */}
       {selectedSeries && (
         <SeriesDetailModal
