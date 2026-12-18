@@ -1,3 +1,4 @@
+import { desktop, host } from '../desktop/host';
 import { useBrowserPlayerStore } from '../store/browserPlayerStore';
 import { usePlaybackStore } from '../store/playbackStore';
 import { useProfileStore } from '../store/profileStore';
@@ -26,10 +27,13 @@ export function usePlayMedia() {
   const { setPlayerOpen } = usePlaybackStore();
   const { activeProfile } = useProfileStore();
 
+  const integrated = desktop && (localStorage.cinetrack_player_mode || 'auto') === 'auto'
   const playMovie = async (movie: Movie, forceVlc = false, forceWeb = false) => {
-    const isLan = isLanClient();
-    const useWeb = (isLan || forceWeb) && !forceVlc;
-
+    if (integrated && !forceVlc && !forceWeb) {
+      if (!host('play',{kind:'movie',id:movie.id,profile:activeProfile?.id})) openMovie(movie)
+      return
+    }
+    const useWeb = (isLanClient() || forceWeb) && !forceVlc;
     if (useWeb) {
       openMovie(movie);
     } else {
@@ -51,9 +55,11 @@ export function usePlayMedia() {
     forceVlc = false,
     forceWeb = false
   ) => {
-    const isLan = isLanClient();
-    const useWeb = (isLan || forceWeb) && !forceVlc;
-
+    if (integrated && !forceVlc && !forceWeb) {
+      if (!host('play',{kind:'episode',id:episode.id,profile:activeProfile?.id})) openEpisode(episode, series)
+      return
+    }
+    const useWeb = (isLanClient() || forceWeb) && !forceVlc;
     if (useWeb) {
       openEpisode(episode, series);
     } else {

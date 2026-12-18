@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=$(python3 -c 'from backend import __version__; print(__version__)')
+version=$(python3 -c 'from backend import __version__; print(__version__)')+desktop5
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 app="$stage/usr/share/cinetrack"
@@ -14,7 +14,7 @@ install -Dm644 app.py "$app/app.py"
 install -Dm644 assets/icon.png "$app/assets/icon.png"
 install -Dm644 assets/icon.svg "$stage/usr/share/icons/hicolor/scalable/apps/cinetrack.svg"
 install -Dm644 cinetrack.desktop "$stage/usr/share/applications/cinetrack.desktop"
-find backend -type f -name '*.py' -exec cp --parents '{}' "$app/" \;
+find backend desktop -type f -name '*.py' -exec cp --parents '{}' "$app/" \;
 cp -R frontend/dist "$app/frontend/"
 cat > "$stage/usr/bin/cinetrack" <<'LAUNCH'
 #!/bin/sh
